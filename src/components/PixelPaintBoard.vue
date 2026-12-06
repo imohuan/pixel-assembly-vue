@@ -350,6 +350,33 @@ const clearSelection = () => {
   drawSelectionOverlay()
   return true
 }
+const invertSelection = () => {
+  if (!ctx) return false
+  const bounds = contentBounds()
+  if (!bounds) {
+    selection = createSelection()
+    syncSelection()
+    drawSelectionOverlay()
+    return true
+  }
+  const current = selection
+  const sameSize = current?.mask && current.width === size.width && current.height === size.height
+  const mask = new Uint8Array(size.width * size.height)
+  const left = Math.max(0, bounds.x)
+  const top = Math.max(0, bounds.y)
+  const right = Math.min(size.width, bounds.x + bounds.w)
+  const bottom = Math.min(size.height, bounds.y + bounds.h)
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      const index = y * size.width + x
+      mask[index] = sameSize && current.mask[index] ? 0 : 1
+    }
+  }
+  selection = buildSelection(mask, size.width, size.height)
+  syncSelection()
+  drawSelectionOverlay()
+  return true
+}
 
 const commitPixels = before => {
   undoStack.push(before)
@@ -612,6 +639,11 @@ const onKeyDown = event => {
     deleteSelection()
     return
   }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'i') {
+    event.preventDefault()
+    invertSelection()
+    return
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd' && selectionCount.value) {
     event.preventDefault()
     clearSelection()
@@ -658,7 +690,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onBlur)
 })
 
-defineExpose({ undo, redo, reset, fitView, exportDataUrl, deleteSelection, fillSelection, clearSelection, hoverColor })
+defineExpose({ undo, redo, reset, fitView, exportDataUrl, deleteSelection, fillSelection, clearSelection, invertSelection, hoverColor })
 </script>
 
 <style scoped>

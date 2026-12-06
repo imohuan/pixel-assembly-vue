@@ -134,6 +134,7 @@ const exportDataUrl = () => {
 const deleteSelection = () => editor.deleteSelectionPixels()
 const fillSelection = () => editor.fillSelection(props.brushColor)
 const clearSelection = () => editor.clearSelection()
+const invertSelection = () => editor.invertSelection()
 
 defineExpose({
   undo,
@@ -145,6 +146,7 @@ defineExpose({
   deleteSelection,
   fillSelection,
   clearSelection,
+  invertSelection,
   get hoverColor() { return editor.hoverColor },
   get selectionCount() { return editor.selectionCount }
 })

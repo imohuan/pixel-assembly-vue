@@ -396,8 +396,11 @@ export const usePixelEditor=(options={})=>{
     const copies=objects.map(object=>({...serializeObject(object),id:nextId++,name:uniqueName(`${object.name} 副本`),x:snap(object.x+state.gridStep*2),y:snap(object.y+state.gridStep*2),z:maxZ+1,bitmap:null,bitmapPromise:null}))
     state.objects.push(...copies);setSelection(copies.map(copy=>copy.id),copies[copies.length-1].id);copies.forEach(ensureObjectBitmap);commit();render();refreshPalette()
   }
+  const clearLayerClipboard=()=>{state.clipboard=null}
+  const clearPixelClipboard=()=>{pixelClipboard=null;state.pixelClipboardReady=false}
   const copySelected=()=>{
     if(state.floating){
+      clearLayerClipboard()
       pixelClipboard={bitmap:copyCanvas(state.floating.bitmap),width:state.floating.width,height:state.floating.height,x:Math.round(state.floating.x),y:Math.round(state.floating.y)}
       state.pixelClipboardReady=true
       toast('已复制粘贴内容')
@@ -405,23 +408,23 @@ export const usePixelEditor=(options={})=>{
     }
     if(state.editing!=null&&state.selection.count&&copySelectionToClipboard())return
     const objects=selectedObjects();if(!objects.length)return
+    clearPixelClipboard()
     state.clipboard={items:objects.map(serializeObject)}
     toast('已复制')
   }
-  const pasteOrClipboardImage=()=>{
-    if(state.editing!=null){
-      if(pixelClipboard&&pastePixelSelection())return
-      toast('先框选一块区域并复制','error')
-      return
-    }
-    if(state.clipboard){paste();return}
-    toast('剪贴板里没有可粘贴的图层','error')
+  const pasteOrClipboardImage=(options={})=>{
+    if(pixelClipboard&&pastePixelSelection())return true
+    if(state.clipboard&&paste())return true
+    if(!options?.silent)toast(state.editing!=null?'先框选一块区域并复制':'剪贴板里没有可粘贴的图层','error')
+    return false
   }
   const paste=()=>{
-    const items=state.clipboard?.items||[];if(!items.length)return
+    const items=state.clipboard?.items||[];if(!items.length)return false
     let maxZ=state.objects.reduce((max,item)=>Math.max(max,item.z),0)
     const copies=items.map(item=>({...item,id:nextId++,name:uniqueName(`${item.name} 副本`),x:snap(item.x+state.gridStep*2),y:snap(item.y+state.gridStep*2),z:maxZ+1,bitmap:null,bitmapPromise:null}))
+    state.clipboard=null
     state.objects.push(...copies);setSelection(copies.map(copy=>copy.id),copies[copies.length-1].id);copies.forEach(ensureObjectBitmap);commit();render();refreshPalette()
+    return true
   }
   const reorder=direction=>{
     const objects=selectedObjects();if(!objects.length)return
@@ -500,10 +503,16 @@ export const usePixelEditor=(options={})=>{
     object.pixelCanvas=canvas;object.pixelCtx=context;return object
   }
   const stampBrush=(object,local)=>{
-    const context=object.pixelCtx,erase=state.brush.mode==='erase',size=state.brush.size
-    if(erase){context.clearRect(local.x-Math.floor(size/2),local.y-Math.floor(size/2),size,size)}
-    else{context.fillStyle=state.brush.color;context.fillRect(local.x-Math.floor(size/2),local.y-Math.floor(size/2),size,size)}
+    const size=state.brush.size,half=Math.floor(size/2)
+    const point={x:local.x,y:local.y}
+    const expansion=expandLayerToLocalRect(object,point.x-half,point.y-half,point.x-half+size,point.y-half+size)
+    if(!expansion)return null
+    const context=object.pixelCtx,erase=state.brush.mode==='erase'
+    const x=point.x-half-expansion.left,y=point.y-half-expansion.top
+    if(erase){context.clearRect(x,y,size,size)}
+    else{context.fillStyle=state.brush.color;context.fillRect(x,y,size,size)}
     object.bitmap=object.pixelCanvas;refreshContentBounds(object)
+    return{local:{x:point.x-expansion.left,y:point.y-expansion.top},left:expansion.left,top:expansion.top,changed:expansion.changed}
   }
   const SELECT_MODES=['select-rect','select-wand']
   const isSelectMode=mode=>SELECT_MODES.includes(mode)
@@ -527,6 +536,31 @@ export const usePixelEditor=(options={})=>{
     if(!state.selection.count)return false
     state.selection=createSelection()
     if(commitChange)commit()
+    render(false)
+    return true
+  }
+  const invertSelection=()=>{
+    const object=selectionObject()
+    if(!object?.pixelCtx)return false
+    const width=object.width,height=object.height
+    const bounds=object.contentBounds||refreshContentBounds(object)
+    if(!bounds||!bounds.w||!bounds.h){
+      state.selection=createSelection()
+      render(false)
+      return true
+    }
+    const current=state.selection
+    const sameSize=current?.mask&&current.width===width&&current.height===height
+    const mask=new Uint8Array(width*height)
+    const left=Math.max(0,bounds.x),top=Math.max(0,bounds.y)
+    const right=Math.min(width,bounds.x+bounds.w),bottom=Math.min(height,bounds.y+bounds.h)
+    for(let y=top;y<bottom;y+=1){
+      for(let x=left;x<right;x+=1){
+        const index=y*width+x
+        mask[index]=sameSize&&current.mask[index]?0:1
+      }
+    }
+    state.selection=buildSelection(mask,width,height)
     render(false)
     return true
   }
@@ -573,6 +607,7 @@ export const usePixelEditor=(options={})=>{
       image.data[at+3]=source.data[at+3]
     }
     context.putImageData(image,0,0)
+    clearLayerClipboard()
     pixelClipboard={bitmap:canvas,width:bounds.w,height:bounds.h,x:bounds.x,y:bounds.y}
     state.pixelClipboardReady=true
     toast(`已复制选区 ${target.selection.count} px`)
@@ -630,6 +665,7 @@ export const usePixelEditor=(options={})=>{
     const y=clip.y+offset
     state.floating={bitmap:copyCanvas(clip.bitmap),width:clip.width,height:clip.height,x,y,sourceSelection}
     state.selection=createSelection()
+    clearPixelClipboard()
     render();refreshPalette()
     toast('已粘贴选区，拖动后点击空白处放下')
     return true
@@ -654,13 +690,54 @@ export const usePixelEditor=(options={})=>{
     commitSelectionPixels(target.object)
     return true
   }
-  const drawBrushLine=(object,from,to)=>{for(const point of[{x:from.x,y:from.y},{x:to.x,y:to.y}])stampBrush(object,point)}
+  const layerPixelUnclamped=(object,point)=>({x:Math.floor(point.x-object.x),y:Math.floor(point.y-object.y)})
   const layerPixel=(object,point)=>({x:clamp(Math.floor(point.x-object.x),0,object.width-1),y:clamp(Math.floor(point.y-object.y),0,object.height-1)})
+  const pointInSelection=(object,point)=>{
+    const selection=state.selection
+    if(!selection?.count||!selection.mask||selection.width!==object.width||selection.height!==object.height)return false
+    const local=layerPixelUnclamped(object,point)
+    if(local.x<0||local.y<0||local.x>=object.width||local.y>=object.height)return false
+    return Boolean(selection.mask[local.y*object.width+local.x])
+  }
+  const expandLayerToLocalRect=(object,minX,minY,maxX,maxY)=>{
+    const left=Math.min(0,Math.floor(minX)),top=Math.min(0,Math.floor(minY))
+    const right=Math.max(object.width,Math.ceil(maxX)),bottom=Math.max(object.height,Math.ceil(maxY))
+    if(left===0&&top===0&&right===object.width&&bottom===object.height)return{left:0,top:0,changed:false}
+    const width=right-left,height=bottom-top
+    if(width>MAX_DIMENSION||height>MAX_DIMENSION){toast('绘制范围太大，无法扩展图层','error');return null}
+    const oldWidth=object.width,oldHeight=object.height
+    const canvas=document.createElement('canvas')
+    canvas.width=width;canvas.height=height
+    const context=canvas.getContext('2d',{willReadFrequently:true})
+    context.imageSmoothingEnabled=false
+    context.drawImage(object.pixelCanvas,-left,-top)
+    object.x+=left;object.y+=top;object.width=width;object.height=height
+    object.pixelCanvas=canvas;object.pixelCtx=context;object.bitmap=canvas
+    if(object.contentBounds)object.contentBounds={...object.contentBounds,x:object.contentBounds.x-left,y:object.contentBounds.y-top}
+    const selection=state.selection
+    if(selection?.mask&&selection.width===oldWidth&&selection.height===oldHeight){
+      const mask=new Uint8Array(width*height)
+      for(let y=0;y<oldHeight;y+=1)for(let x=0;x<oldWidth;x+=1)if(selection.mask[y*oldWidth+x])mask[(y-top)*width+(x-left)]=1
+      state.selection=buildSelection(mask,width,height)
+    }
+    if(drag&&drag.id===object.id&&(drag.type==='paint'||drag.type==='edit-select'||drag.type==='wand')){
+      if(drag.last){drag.last.x-=left;drag.last.y-=top}
+      if(drag.start){drag.start.x-=left;drag.start.y-=top}
+      if(drag.current){drag.current.x-=left;drag.current.y-=top}
+    }
+    return{left,top,changed:true}
+  }
+  const drawBrushLine=(object,from,to)=>{
+    const first=stampBrush(object,from)
+    if(!first)return null
+    const target={x:to.x-first.left,y:to.y-first.top}
+    const second=stampBrush(object,target)
+    return second?.local||null
+  }
   const brushHitRect=object=>{
     if(!object||state.editing==null||isSelectMode(state.brush.mode)||state.brush.mode==='picker'||!brushPointer)return null
     const rect=stage.getBoundingClientRect(),point=screenToWorld(brushPointer.x,brushPointer.y)
-    if(point.x<object.x||point.y<object.y||point.x>=object.x+object.width||point.y>=object.y+object.height)return null
-    const local=layerPixel(object,point)
+    const local=layerPixelUnclamped(object,point)
     const side=Math.max(1,Math.round(Number(state.brush.size)||1))
     const left=local.x-Math.floor(side/2),top=local.y-Math.floor(side/2)
     return{left:object.x+left,top:object.y+top,width:side,height:side,mode:state.brush.mode}
@@ -742,6 +819,10 @@ export const usePixelEditor=(options={})=>{
     stage.setPointerCapture(event.pointerId)
     if(state.editing!=null){
       const object=state.objects.find(item=>item.id===state.editing);if(!object)return
+      if(state.selection.count&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!pointInSelection(object,point)){
+        state.selection=createSelection()
+        render(false)
+      }
       if(state.floating){
         const floating=state.floating
         const inside=point.x>=object.x+floating.x&&point.y>=object.y+floating.y&&point.x<object.x+floating.x+floating.width&&point.y<object.y+floating.y+floating.height
@@ -754,7 +835,9 @@ export const usePixelEditor=(options={})=>{
         const outsideLayer=point.x<object.x||point.y<object.y||point.x>=object.x+object.width||point.y>=object.y+object.height
         if(outsideLayer){render(false);return}
       }
-      const local=layerPixel(object,point)
+      const insideLayer=point.x>=object.x&&point.y>=object.y&&point.x<object.x+object.width&&point.y<object.y+object.height
+      if(!insideLayer&&state.brush.mode==='picker'){render(false);return}
+      const local=state.brush.mode==='select-wand'?layerPixel(object,point):layerPixelUnclamped(object,point)
       if(state.brush.mode==='picker'){
         const pixel=object.pixelCtx?.getImageData(local.x,local.y,1,1).data
         if(pixel&&pixel[3]>=16)setBrushColor(rgbToHex(pixel[0],pixel[1],pixel[2]))
@@ -775,7 +858,9 @@ export const usePixelEditor=(options={})=>{
         render(false)
         return
       }
-      drag={type:'paint',id:object.id,last:local,changed:false};stampBrush(object,local);drag.changed=true;render(false);return
+      const stamp=stampBrush(object,local)
+      if(!stamp)return
+      drag={type:'paint',id:object.id,last:stamp.local,changed:true};render(false);return
     }
     const object=hit(point)
     if(object){
@@ -790,7 +875,14 @@ export const usePixelEditor=(options={})=>{
   const handlePointerMove=event=>{
     if(!stage)return
     if(state.editing!=null){const rect=stage.getBoundingClientRect();brushPointer={x:event.clientX-rect.left,y:event.clientY-rect.top};state.brushCursor.x=brushPointer.x;state.brushCursor.y=brushPointer.y;state.brushCursor.visible=true}
-    if(state.editing!=null&&!drag){const object=state.objects.find(item=>item.id===state.editing);const rect=stage.getBoundingClientRect();const local=layerPixel(object,screenToWorld(event.clientX-rect.left,event.clientY-rect.top));const pixel=object?.pixelCtx?.getImageData(Math.floor(local.x),Math.floor(local.y),1,1).data;state.hoverColor=pixel&&pixel[3]>=1?rgbToHex(pixel[0],pixel[1],pixel[2]):null;render(false)}
+    if(state.editing!=null&&!drag){
+      const object=state.objects.find(item=>item.id===state.editing)
+      const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top)
+      const inside=object&&point.x>=object.x&&point.y>=object.y&&point.x<object.x+object.width&&point.y<object.y+object.height
+      if(inside){const local=layerPixel(object,point),pixel=object.pixelCtx?.getImageData(Math.floor(local.x),Math.floor(local.y),1,1).data;state.hoverColor=pixel&&pixel[3]>=1?rgbToHex(pixel[0],pixel[1],pixel[2]):null}
+      else state.hoverColor=null
+      render(false)
+    }
     if(!drag)return
     if(drag.type==='floating'){
       const object=selectionObject(),floating=state.floating
@@ -801,7 +893,7 @@ export const usePixelEditor=(options={})=>{
       if(x===floating.x&&y===floating.y)return
       floating.x=x;floating.y=y;drag.changed=true;render(false);return
     }
-    if(drag.type==='paint'){const object=state.objects.find(item=>item.id===drag.id);if(!object?.pixelCanvas)return;const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top),local=layerPixel(object,point);drawBrushLine(object,drag.last,local);drag.last=local;drag.changed=true;render(false);return}
+    if(drag.type==='paint'){const object=state.objects.find(item=>item.id===drag.id);if(!object?.pixelCanvas)return;const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top),local=layerPixelUnclamped(object,point),next=drawBrushLine(object,drag.last,local);if(next)drag.last=next;drag.changed=true;render(false);return}
     if(drag.type==='wand'){
       const object=state.objects.find(item=>item.id===drag.id);if(!object?.pixelCtx)return
       const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top)
@@ -819,7 +911,7 @@ export const usePixelEditor=(options={})=>{
     if(drag.type==='edit-select'){
       const object=state.objects.find(item=>item.id===drag.id);if(!object)return
       const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top)
-      drag.current=layerPixel(object,point);drag.changed=true;render(false);return
+      drag.current=layerPixelUnclamped(object,point);drag.changed=true;render(false);return
     }
     if(drag.type==='pan'){state.camera.x=drag.cameraX-(event.clientX-drag.startX)/state.camera.scale;state.camera.y=drag.cameraY-(event.clientY-drag.startY)/state.camera.scale;render(false);return}
     if(drag.type==='marquee'){
@@ -849,10 +941,14 @@ export const usePixelEditor=(options={})=>{
     if(drag.type==='paint'&&drag.changed){const object=state.objects.find(item=>item.id===drag.id);if(object?.pixelCanvas){object.dataUrl=object.pixelCanvas.toDataURL('image/png');object.bitmap=object.pixelCanvas;refreshContentBounds(object);commit();render();refreshPalette()}}
     if(drag.type==='edit-select'){
       const object=state.objects.find(item=>item.id===drag.id)
-      if(object?.pixelCtx&&drag.changed){
-        const mask=rectMask(object.width,object.height,drag.start,drag.current)
-        setSelectionMask(mask,object,drag.op)
-        commit()
+      if(object?.pixelCtx&&drag.changed&&(drag.start.x!==drag.current.x||drag.start.y!==drag.current.y)){
+        const minX=Math.min(drag.start.x,drag.current.x),minY=Math.min(drag.start.y,drag.current.y)
+        const maxX=Math.max(drag.start.x,drag.current.x)+1,maxY=Math.max(drag.start.y,drag.current.y)+1
+        if(expandLayerToLocalRect(object,minX,minY,maxX,maxY)){
+          const mask=rectMask(object.width,object.height,drag.start,drag.current)
+          setSelectionMask(mask,object,drag.op)
+          commit()
+        }
       }
       drag=null;render();return
     }
@@ -952,6 +1048,7 @@ export const usePixelEditor=(options={})=>{
     deleteSelectionPixels,
     fillSelection,
     clearSelection,
+    invertSelection,
     enterEdit,
     exitEdit,
     toggleEditCurrent,

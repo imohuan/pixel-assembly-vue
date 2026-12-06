@@ -84,6 +84,7 @@ import AppTopbar from './components/AppTopbar.vue'
 import StageWorkspace from './components/StageWorkspace.vue'
 import LayerPanel from './components/LayerPanel.vue'
 import UploadStudio from './components/UploadStudio.vue'
+import { fingerprintClipboardFiles, useImageHistory } from './hooks/useImageHistory'
 import { usePixelEditor } from './hooks/usePixelEditor'
 import { useUploadPipeline } from './hooks/useUploadPipeline'
 
@@ -112,11 +113,12 @@ const handleImageFiles = event => {
 }
 
 let toastTimer = 0
-editor.setToastHandler((message, type = '') => {
+const showToast = (message, type = '') => {
   toast.value = { visible: true, message, type }
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toast.value.visible = false }, type === 'error' ? 3200 : 1900)
-})
+}
+editor.setToastHandler(showToast)
 
 const handleKeydown = event => {
   if (editor.isTyping()) return
@@ -135,6 +137,7 @@ const handleKeydown = event => {
   if (mod && key === 'z') { event.preventDefault(); event.shiftKey ? editor.redo() : editor.undo() }
   else if (mod && key === 'y') { event.preventDefault(); editor.redo() }
   else if (mod && key === 'c') { event.preventDefault(); editor.copySelected() }
+  else if (mod && key === 'i') { event.preventDefault(); if (editor.editing != null) editor.invertSelection() }
   else if (mod && key === 'd') { event.preventDefault(); if (editor.editing != null) editor.clearSelection() }
   else if (mod && key === 's') { event.preventDefault(); editor.saveProject() }
   else if (!mod && event.shiftKey && key === 'f') { event.preventDefault(); editor.fitAllContent() }
@@ -161,14 +164,10 @@ const handleKeydown = event => {
   }
 }
 
-const handlePaste = event => {
-  if (uploadOpen.value) return
-  if (editor.isTyping()) return
-  if (editor.editing != null) {
-    event.preventDefault()
-    editor.pasteOrClipboardImage(event)
-    return
-  }
+const imageHistory = useImageHistory()
+let pasteProcessing = false
+
+const collectClipboardImages = event => {
   const files = []
   const seen = new Set()
   const pushFile = file => {
@@ -183,12 +182,39 @@ const handlePaste = event => {
     pushFile(item.getAsFile())
   }
   for (const file of event.clipboardData?.files || []) pushFile(file)
-  if (files.length) {
+  return files
+}
+
+const handlePaste = async event => {
+  if (uploadOpen.value) return
+  if (editor.isTyping()) return
+
+  if (editor.pasteOrClipboardImage({ silent: true })) {
     event.preventDefault()
-    openUploadDialog(files)
     return
   }
-  editor.pasteOrClipboardImage(event)
+
+  const files = collectClipboardImages(event)
+  if (!files.length) return
+
+  event.preventDefault()
+  if (pasteProcessing) return
+  pasteProcessing = true
+  try {
+    const entries = await fingerprintClipboardFiles(files)
+    const fresh = entries.filter(entry => !entry.fingerprints.length || !imageHistory.has(entry.fingerprints))
+    if (!fresh.length) {
+      showToast('这张图片已经处理过了')
+      return
+    }
+    const keys = fresh.flatMap(entry => entry.fingerprints)
+    imageHistory.reserve(keys)
+    const opened = await openUploadDialog(fresh.map(entry => entry.file))
+    if (opened) imageHistory.commit(keys)
+    else imageHistory.release(keys)
+  } finally {
+    pasteProcessing = false
+  }
 }
 
 onMounted(() => {

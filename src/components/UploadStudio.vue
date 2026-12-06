@@ -511,6 +511,7 @@ const brushTipText = computed(() => {
 let pixelTimer = 0
 let pixelToken = 0
 let splitToken = 0
+let fitNextPixelRender = true
 let previewImage = null
 let previewImageUrl = ''
 let previewObserver = null
@@ -601,6 +602,8 @@ const observePreviewPane = () => {
 const renderPixels = async () => {
   if (!sourceUrl.value) return
   const token = ++pixelToken
+  const shouldFit = fitNextPixelRender
+  fitNextPixelRender = false
   pixelPending.value = true
   error.value = ''
   try {
@@ -614,11 +617,16 @@ const renderPixels = async () => {
     cleanBaseUrl.value = ''
     cleanHistory.canUndo = false
     cleanHistory.canRedo = false
-    view.value = { x: 0, y: 0, scale: 1 }
-    if (step.value === 1) await fitImage()
-    if (step.value === 3) await renderSplit()
+    if (shouldFit) view.value = { x: 0, y: 0, scale: 1 }
+    if (step.value === 1) {
+      if (shouldFit) await fitImage()
+    } else if (step.value === 3) {
+      await renderSplit()
+      if (shouldFit) await fitImage()
+    }
   } catch (reason) {
     if (token !== pixelToken) return
+    if (shouldFit) fitNextPixelRender = true
     pixelResult.value = null
     splitResult.value = null
     error.value = reason?.message || '像素化失败'
@@ -661,6 +669,7 @@ const scheduleSplit = () => {
 watch(sourceUrl, () => {
   step.value = 1
   view.value = { x: 0, y: 0, scale: 1 }
+  fitNextPixelRender = true
   activePartId.value = null
   selectedPartIds.value = []
   cleanedUrl.value = ''
@@ -706,6 +715,7 @@ const goStep = async nextStep => {
   if (nextStep === 1) {
     step.value = 1
     view.value = { x: 0, y: 0, scale: 1 }
+    await fitImage()
     return
   }
   if (!pixelResult.value || busy.value) return
@@ -943,6 +953,12 @@ const handleStudioKey = event => {
   } else if (mod && key === 'y') {
     event.preventDefault()
     paintRef.value?.redo()
+  } else if (mod && key === 'i') {
+    event.preventDefault()
+    paintRef.value?.invertSelection()
+  } else if (mod && key === 'd') {
+    event.preventDefault()
+    paintRef.value?.clearSelection()
   } else if (!mod && key === 'e') {
     event.preventDefault()
     cleanBrush.mode = cleanBrush.mode === 'erase' ? 'paint' : 'erase'

@@ -30,7 +30,7 @@ export const useUploadPipeline = ({ editor, uploadStatus, toast, uploadOpen, upl
 
   const openUploadDialog = async files => {
     const list = [...files].filter(file => file && file.size != null)
-    if (!list.length) return
+    if (!list.length) return false
     setUploadStatus('正在读取图片…', true)
     try {
       const images = []
@@ -38,9 +38,11 @@ export const useUploadPipeline = ({ editor, uploadStatus, toast, uploadOpen, upl
       uploadImages.value = images
       uploadOpen.value = true
       setUploadStatus('', false)
+      return true
     } catch (error) {
       setUploadStatus('', false)
       toast(error.message || '图片读取失败', 'error')
+      return false
     }
   }
 
