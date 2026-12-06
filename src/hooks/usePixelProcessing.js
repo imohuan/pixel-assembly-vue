@@ -1,0 +1,674 @@
+import { clamp, decodeDataUrl } from './useImageUtils'
+
+const MAX_SIDE_LIMIT = 4096
+const ISLAND_TINTS = [
+  [255, 118, 92],
+  [95, 172, 255],
+  [188, 255, 92],
+  [255, 198, 74],
+  [197, 130, 255],
+  [82, 226, 190]
+]
+
+export const PIXEL_DEFAULTS = Object.freeze({
+  width: 160,
+  height: 0,
+  maxSide: 2048,
+  aspect: 0,
+  downsample: 'nearest',
+  upsample: 'nearest',
+  colors: 256,
+  palette: 'adaptive',
+  levels: 32,
+  quantize: 1,
+  saturation: 100,
+  contrast: 100,
+  brightness: 100,
+  gamma: 1,
+  alphaKeep: 1,
+  alphaCut: 128,
+  despeckle: 0,
+  logoX: 0,
+  logoY: 0,
+  trim: true,
+  trimPadding: false,
+  keepAlphaColor: true,
+  dither: false,
+  previewScale: 4,
+  suffix: '-pixel'
+})
+
+export const SPLIT_DEFAULTS = Object.freeze({
+  removeBg: 'auto',
+  tolerance: 32,
+  connectivity: 4,
+  splitIslands: true,
+  minArea: 0
+})
+
+const number = (value, fallback = 0) => {
+  const result = Number(value)
+  return Number.isFinite(result) ? result : fallback
+}
+
+const clampNumber = (value, min, max, fallback = 0) => clamp(number(value, fallback), min, max)
+
+export const normalizePixelConfig = (config = {}) => ({
+  width: clamp(Math.round(number(config.width, PIXEL_DEFAULTS.width)), 1, 2048),
+  height: clamp(Math.round(number(config.height, PIXEL_DEFAULTS.height)), 0, 2048),
+  maxSide: clamp(Math.round(number(config.maxSide, PIXEL_DEFAULTS.maxSide)), 1, MAX_SIDE_LIMIT),
+  aspect: clampNumber(config.aspect, 0, 10, PIXEL_DEFAULTS.aspect),
+  downsample: ['nearest', 'area', 'bilinear', 'bicubic'].includes(config.downsample) ? config.downsample : PIXEL_DEFAULTS.downsample,
+  upsample: ['nearest', 'bilinear'].includes(config.upsample) ? config.upsample : PIXEL_DEFAULTS.upsample,
+  colors: clamp(Math.round(number(config.colors, PIXEL_DEFAULTS.colors)), 0, 4096),
+  palette: ['adaptive', 'fixed', 'grayscale'].includes(config.palette) ? config.palette : PIXEL_DEFAULTS.palette,
+  levels: clamp(Math.round(number(config.levels, PIXEL_DEFAULTS.levels)), 2, 64),
+  quantize: clampNumber(config.quantize, 0, 1, PIXEL_DEFAULTS.quantize),
+  saturation: clamp(number(config.saturation, PIXEL_DEFAULTS.saturation), 0, 300),
+  contrast: clamp(number(config.contrast, PIXEL_DEFAULTS.contrast), 0, 300),
+  brightness: clamp(number(config.brightness, PIXEL_DEFAULTS.brightness), 0, 300),
+  gamma: clampNumber(config.gamma, .2, 3, PIXEL_DEFAULTS.gamma),
+  alphaKeep: clamp(Math.round(number(config.alphaKeep, PIXEL_DEFAULTS.alphaKeep)), 0, 255),
+  alphaCut: clamp(Math.round(number(config.alphaCut, PIXEL_DEFAULTS.alphaCut)), 0, 255),
+  despeckle: clamp(Math.round(number(config.despeckle, PIXEL_DEFAULTS.despeckle)), 0, 8),
+  logoX: clamp(number(config.logoX, PIXEL_DEFAULTS.logoX), 0, 100),
+  logoY: clamp(number(config.logoY, PIXEL_DEFAULTS.logoY), 0, 100),
+  trim: config.trim !== false,
+  trimPadding: config.trimPadding === true,
+  keepAlphaColor: config.keepAlphaColor !== false,
+  dither: config.dither === true,
+  previewScale: clamp(Math.round(number(config.previewScale, PIXEL_DEFAULTS.previewScale)), 1, 16),
+  suffix: String(config.suffix ?? PIXEL_DEFAULTS.suffix).trim() || PIXEL_DEFAULTS.suffix
+})
+
+export const normalizeSplitConfig = (config = {}) => ({
+  removeBg: ['auto', 'edge', 'none'].includes(config.removeBg) ? config.removeBg : SPLIT_DEFAULTS.removeBg,
+  tolerance: clamp(Math.round(number(config.tolerance, SPLIT_DEFAULTS.tolerance)), 0, 255),
+  connectivity: Number(config.connectivity) === 8 ? 8 : 4,
+  splitIslands: config.splitIslands !== false,
+  minArea: clamp(Math.round(number(config.minArea, SPLIT_DEFAULTS.minArea)), 0, 100000)
+})
+
+const applySmoothing = (context, mode) => {
+  if (mode === 'nearest') {
+    context.imageSmoothingEnabled = false
+    return
+  }
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = mode === 'area' || mode === 'bicubic' ? 'high' : 'medium'
+}
+
+const outputSize = (sourceWidth, sourceHeight, config) => {
+  const ratio = config.aspect > 0 ? config.aspect : sourceWidth / sourceHeight
+  let width = config.width
+  let height = config.height || Math.max(1, Math.round(width / ratio))
+  if (!config.height) width = Math.max(1, Math.round(height * ratio))
+  const longest = Math.max(width, height)
+  if (longest > config.maxSide) {
+    const scale = config.maxSide / longest
+    width = Math.max(1, Math.round(width * scale))
+    height = Math.max(1, Math.round(height * scale))
+  }
+  return { width, height }
+}
+
+const applyColorAdjustments = (data, config) => {
+  const saturation = config.saturation / 100
+  const contrast = config.contrast / 100
+  const brightness = config.brightness / 100
+  const gamma = config.gamma === 1 ? null : 1 / config.gamma
+  const matrix = [
+    .213 + .787 * saturation, .715 - .715 * saturation, .072 - .072 * saturation,
+    .213 - .213 * saturation, .715 + .285 * saturation, .072 - .072 * saturation,
+    .213 - .213 * saturation, .715 - .715 * saturation, .072 + .928 * saturation
+  ]
+  for (let index = 0; index < data.length; index += 4) {
+    let red = data[index] / 255
+    let green = data[index + 1] / 255
+    let blue = data[index + 2] / 255
+    const nextRed = matrix[0] * red + matrix[1] * green + matrix[2] * blue
+    const nextGreen = matrix[3] * red + matrix[4] * green + matrix[5] * blue
+    const nextBlue = matrix[6] * red + matrix[7] * green + matrix[8] * blue
+    red = nextRed
+    green = nextGreen
+    blue = nextBlue
+    if (gamma) {
+      red = Math.pow(clamp(red, 0, 1), gamma)
+      green = Math.pow(clamp(green, 0, 1), gamma)
+      blue = Math.pow(clamp(blue, 0, 1), gamma)
+    }
+    red = (red - .5) * contrast + .5
+    green = (green - .5) * contrast + .5
+    blue = (blue - .5) * contrast + .5
+    red *= brightness
+    green *= brightness
+    blue *= brightness
+    data[index] = clamp(Math.round(red * 255), 0, 255)
+    data[index + 1] = clamp(Math.round(green * 255), 0, 255)
+    data[index + 2] = clamp(Math.round(blue * 255), 0, 255)
+  }
+}
+
+const quantizeFixed = (data, config) => {
+  const step = 255 / Math.max(1, config.levels - 1)
+  for (let index = 0; index < data.length; index += 4) {
+    data[index] = Math.round(data[index] / step) * step
+    data[index + 1] = Math.round(data[index + 1] / step) * step
+    data[index + 2] = Math.round(data[index + 2] / step) * step
+  }
+}
+
+const quantizeGrayscale = data => {
+  for (let index = 0; index < data.length; index += 4) {
+    const gray = Math.round(data[index] * .2126 + data[index + 1] * .7152 + data[index + 2] * .0722)
+    data[index] = gray
+    data[index + 1] = gray
+    data[index + 2] = gray
+  }
+}
+
+const buildAdaptivePalette = (data, config) => {
+  const count = config.colors
+  if (!count) return []
+  const pixels = []
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] < config.alphaKeep) continue
+    pixels.push([data[index], data[index + 1], data[index + 2]])
+  }
+  if (!pixels.length) return []
+  if (pixels.length <= count) {
+    const unique = new Map()
+    for (const pixel of pixels) {
+      const key = pixel.join(',')
+      if (!unique.has(key)) unique.set(key, pixel)
+    }
+    return [...unique.values()].slice(0, count)
+  }
+  const buckets = new Map()
+  const shift = Math.max(1, Math.ceil(Math.log2(pixels.length / count) / 3))
+  for (const pixel of pixels) {
+    const key = `${pixel[0] >> shift},${pixel[1] >> shift},${pixel[2] >> shift}`
+    const bucket = buckets.get(key) || { total: [0, 0, 0], count: 0 }
+    bucket.total[0] += pixel[0]
+    bucket.total[1] += pixel[1]
+    bucket.total[2] += pixel[2]
+    bucket.count += 1
+    buckets.set(key, bucket)
+  }
+  return [...buckets.values()]
+    .sort((left, right) => right.count - left.count)
+    .slice(0, count)
+    .map(bucket => bucket.total.map(value => Math.round(value / bucket.count)))
+}
+
+const quantizeAdaptive = (data, width, config) => {
+  const palette = buildAdaptivePalette(data, config)
+  if (!palette.length) return
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+  const strength = config.dither ? config.quantize : 0
+  for (let pixelIndex = 0, index = 0; index < data.length; index += 4, pixelIndex += 1) {
+    if (data[index + 3] < config.alphaKeep) continue
+    const x = pixelIndex % width
+    const y = Math.floor(pixelIndex / width)
+    const bias = strength ? (bayer[(y % 4) * 4 + (x % 4)] / 15 - .5) * strength * 8 : 0
+    const source = [data[index] + bias, data[index + 1] + bias, data[index + 2] + bias]
+    let best = palette[0]
+    let bestDistance = Infinity
+    for (const color of palette) {
+      const distance = (source[0] - color[0]) ** 2 + (source[1] - color[1]) ** 2 + (source[2] - color[2]) ** 2
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = color
+      }
+    }
+    data[index] = best[0]
+    data[index + 1] = best[1]
+    data[index + 2] = best[2]
+  }
+}
+
+const despeckle = (imageData, radius) => {
+  if (!radius) return
+  const source = new Uint8ClampedArray(imageData.data)
+  const { width, height } = imageData
+  const offsets = []
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      if (dx || dy) offsets.push([dx, dy])
+    }
+  }
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      if (source[index + 3] >= 128) continue
+      let total = 0
+      let count = 0
+      for (const [dx, dy] of offsets) {
+        const nx = x + dx
+        const ny = y + dy
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+        const neighbor = (ny * width + nx) * 4
+        if (source[neighbor + 3] < 128) continue
+        total += source[neighbor + 3]
+        count += 1
+      }
+      if (count && total / count >= 96) imageData.data[index + 3] = Math.round(total / count)
+    }
+  }
+}
+
+const trimBounds = (data, width, height, config) => {
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      if (data[index + 3] < config.alphaKeep) continue
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  if (maxX < 0) return { x: 0, y: 0, width, height }
+  const padding = config.trimPadding ? 1 : 0
+  minX = Math.max(0, minX - padding)
+  minY = Math.max(0, minY - padding)
+  maxX = Math.min(width - 1, maxX + padding)
+  maxY = Math.min(height - 1, maxY + padding)
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+const cropImageData = (imageData, bounds) => {
+  const output = new ImageData(bounds.width, bounds.height)
+  for (let y = 0; y < bounds.height; y += 1) {
+    const sourceY = bounds.y + y
+    for (let x = 0; x < bounds.width; x += 1) {
+      const sourceIndex = (sourceY * imageData.width + bounds.x + x) * 4
+      const targetIndex = (y * bounds.width + x) * 4
+      for (let channel = 0; channel < 4; channel += 1) {
+        output.data[targetIndex + channel] = imageData.data[sourceIndex + channel]
+      }
+    }
+  }
+  return output
+}
+
+const colorHex = (red, green, blue) => `#${[red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('')}`
+
+export const convertPixels = async (dataUrl, input = {}) => {
+  const config = normalizePixelConfig(input)
+  const { image: source, sourceWidth, sourceHeight } = await cropImageSource(dataUrl)
+  try {
+    if (!sourceWidth || !sourceHeight) throw new Error('图片尺寸为空')
+    const size = outputSize(sourceWidth, sourceHeight, config)
+    const canvas = document.createElement('canvas')
+    canvas.width = size.width
+    canvas.height = size.height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    const downscaling = size.width < sourceWidth || size.height < sourceHeight
+    applySmoothing(context, downscaling ? config.downsample : config.upsample)
+    context.clearRect(0, 0, size.width, size.height)
+    context.drawImage(source, 0, 0, size.width, size.height)
+
+    let imageData = context.getImageData(0, 0, size.width, size.height)
+    const logoX = Math.floor(imageData.width * config.logoX / 100)
+    const logoY = Math.floor(imageData.height * config.logoY / 100)
+    if (logoX || logoY) {
+      for (let y = logoY; y < imageData.height; y += 1) {
+        for (let x = logoX; x < imageData.width; x += 1) {
+          const index = (y * imageData.width + x) * 4
+          imageData.data[index + 3] = 0
+          if (!config.keepAlphaColor) {
+            imageData.data[index] = 0
+            imageData.data[index + 1] = 0
+            imageData.data[index + 2] = 0
+          }
+        }
+      }
+    }
+
+    applyColorAdjustments(imageData.data, config)
+    if (config.palette === 'fixed') quantizeFixed(imageData.data, config)
+    else if (config.palette === 'adaptive') quantizeAdaptive(imageData.data, imageData.width, config)
+    else if (config.palette === 'grayscale') quantizeGrayscale(imageData.data)
+
+    for (let index = 3; index < imageData.data.length; index += 4) {
+      const alpha = imageData.data[index]
+      imageData.data[index] = alpha < config.alphaCut ? 0 : 255
+      if (!imageData.data[index] && !config.keepAlphaColor) {
+        imageData.data[index - 3] = 0
+        imageData.data[index - 2] = 0
+        imageData.data[index - 1] = 0
+      }
+    }
+    despeckle(imageData, config.despeckle)
+
+    if (config.trim) {
+      const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
+      if (bounds.width !== imageData.width || bounds.height !== imageData.height) {
+        imageData = cropImageData(imageData, bounds)
+      }
+    }
+
+    canvas.width = imageData.width
+    canvas.height = imageData.height
+    context.putImageData(imageData, 0, 0)
+
+    const colors = new Map()
+    let visiblePixels = 0
+    for (let index = 0; index < imageData.data.length; index += 4) {
+      if (imageData.data[index + 3] < 128) continue
+      visiblePixels += 1
+      const hex = colorHex(imageData.data[index], imageData.data[index + 1], imageData.data[index + 2])
+      colors.set(hex, (colors.get(hex) || 0) + 1)
+    }
+    const palette = [...colors.entries()]
+      .map(([color, count]) => ({ color, count }))
+      .sort((left, right) => right.count - left.count)
+
+    const exportCanvas = document.createElement('canvas')
+    const previewScale = Math.min(
+      Math.max(1, sourceWidth / Math.max(1, canvas.width)),
+      Math.max(1, sourceHeight / Math.max(1, canvas.height))
+    )
+    exportCanvas.width = Math.max(1, Math.round(canvas.width * previewScale))
+    exportCanvas.height = Math.max(1, Math.round(canvas.height * previewScale))
+    const exportContext = exportCanvas.getContext('2d')
+    applySmoothing(exportContext, 'nearest')
+    exportContext.clearRect(0, 0, exportCanvas.width, exportCanvas.height)
+    exportContext.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height)
+
+    return {
+      sourceWidth,
+      sourceHeight,
+      width: canvas.width,
+      height: canvas.height,
+      dataUrl: canvas.toDataURL('image/png'),
+      previewUrl: exportCanvas.toDataURL('image/png'),
+      exportWidth: exportCanvas.width,
+      exportHeight: exportCanvas.height,
+      colorCount: colors.size,
+      visiblePixels,
+      palette: palette.slice(0, 256),
+      config
+    }
+  } finally {
+    source.close?.()
+  }
+}
+
+const removeEdgeBackground = (data, width, height, tolerance) => {
+  const samples = [
+    data[0], data[1], data[2],
+    data[(width - 1) * 4], data[(width - 1) * 4 + 1], data[(width - 1) * 4 + 2],
+    data[(height - 1) * width * 4], data[(height - 1) * width * 4 + 1], data[(height - 1) * width * 4 + 2],
+    data[(height * width - 1) * 4 - 3], data[(height * width - 1) * 4 - 2], data[(height * width - 1) * 4 - 1]
+  ]
+  const stack = []
+  const seen = new Uint8Array(width * height)
+  for (let x = 0; x < width; x += 1) {
+    stack.push(x, (height - 1) * width + x)
+  }
+  for (let y = 0; y < height; y += 1) {
+    stack.push(y * width, y * width + width - 1)
+  }
+  const near = index => {
+    const source = index * 4
+    for (let sample = 0; sample < samples.length; sample += 3) {
+      if (Math.abs(data[source] - samples[sample]) <= tolerance
+        && Math.abs(data[source + 1] - samples[sample + 1]) <= tolerance
+        && Math.abs(data[source + 2] - samples[sample + 2]) <= tolerance) return true
+    }
+    return false
+  }
+  while (stack.length) {
+    const pixel = stack.pop()
+    if (seen[pixel] || !near(pixel)) continue
+    seen[pixel] = 1
+    data[pixel * 4 + 3] = 0
+    const x = pixel % width
+    const y = Math.floor(pixel / width)
+    if (x > 0) stack.push(pixel - 1)
+    if (x < width - 1) stack.push(pixel + 1)
+    if (y > 0) stack.push(pixel - width)
+    if (y < height - 1) stack.push(pixel + width)
+  }
+}
+
+const sortComponentsByLayout = components => {
+  if (components.length < 2) return components
+  const heights = components.map(component => component.maxY - component.minY + 1).sort((a, b) => a - b)
+  const medianHeight = heights[Math.floor(heights.length / 2)] || 1
+  const tolerance = Math.max(2, medianHeight * .5)
+  const rows = []
+  const byCenterY = [...components].sort((a, b) => (a.minY + a.maxY) - (b.minY + b.maxY))
+  for (const component of byCenterY) {
+    const centerY = (component.minY + component.maxY) / 2
+    const row = rows.find(item => Math.abs(item.anchorY - centerY) <= tolerance)
+    if (row) {
+      row.items.push(component)
+    } else {
+      rows.push({ anchorY: centerY, items: [component] })
+    }
+  }
+  rows.sort((a, b) => a.anchorY - b.anchorY)
+  const ordered = []
+  for (const row of rows) {
+    row.items.sort((a, b) => a.minX - b.minX)
+    ordered.push(...row.items)
+  }
+  return ordered
+}
+
+const splitComponents = (data, width, height, connectivity) => {
+  const mask = new Uint8Array(width * height)
+  for (let index = 0; index < mask.length; index += 1) {
+    mask[index] = data[index * 4 + 3] >= 16 ? 1 : 0
+  }
+  const seen = new Uint8Array(width * height)
+  const components = []
+  const steps = connectivity === 8
+    ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+    : [[-1, 0], [1, 0], [0, -1], [0, 1]]
+  for (let start = 0; start < width * height; start += 1) {
+    if (!mask[start] || seen[start]) continue
+    const queue = [start]
+    const pixels = []
+    seen[start] = 1
+    let minX = width
+    let minY = height
+    let maxX = 0
+    let maxY = 0
+    for (let head = 0; head < queue.length; head += 1) {
+      const pixel = queue[head]
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      pixels.push(pixel)
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+      for (const [dx, dy] of steps) {
+        const nx = x + dx
+        const ny = y + dy
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+        const next = ny * width + nx
+        if (mask[next] && !seen[next]) {
+          seen[next] = 1
+          queue.push(next)
+        }
+      }
+    }
+    components.push({ pixels, minX, minY, maxX, maxY, area: pixels.length })
+  }
+  return sortComponentsByLayout(components)
+}
+
+const wholeComponent = (data, width, height) => {
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  const pixels = []
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    if (data[pixel * 4 + 3] < 16) continue
+    pixels.push(pixel)
+    const x = pixel % width
+    const y = Math.floor(pixel / width)
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+  return pixels.length ? [{ pixels, minX, minY, maxX, maxY, area: pixels.length }] : []
+}
+
+const cropImageSource = async dataUrl => {
+  const source = await decodeDataUrl(dataUrl)
+  const width = source.width || source.naturalWidth || 0
+  const height = source.height || source.naturalHeight || 0
+  if (!width || !height) return { image: source, sourceWidth: width, sourceHeight: height }
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.clearRect(0, 0, width, height)
+  context.drawImage(source, 0, 0, width, height)
+  const imageData = context.getImageData(0, 0, width, height)
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      if (imageData.data[index + 3] < 1) continue
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
+  }
+  if (maxX < 0 || (minX === 0 && minY === 0 && maxX === width - 1 && maxY === height - 1)) {
+    return { image: source, sourceWidth: width, sourceHeight: height }
+  }
+  const cropWidth = maxX - minX + 1
+  const cropHeight = maxY - minY + 1
+  const cropCanvas = document.createElement('canvas')
+  cropCanvas.width = cropWidth
+  cropCanvas.height = cropHeight
+  const cropContext = cropCanvas.getContext('2d', { willReadFrequently: true })
+  cropContext.clearRect(0, 0, cropWidth, cropHeight)
+  cropContext.drawImage(source, minX, minY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
+  return { image: cropCanvas, sourceWidth: cropWidth, sourceHeight: cropHeight }
+}
+
+const componentCanvas = (data, width, component) => {
+  const outputWidth = component.maxX - component.minX + 1
+  const outputHeight = component.maxY - component.minY + 1
+  const canvas = document.createElement('canvas')
+  canvas.width = outputWidth
+  canvas.height = outputHeight
+  const context = canvas.getContext('2d')
+  const image = context.createImageData(outputWidth, outputHeight)
+  for (const pixel of component.pixels) {
+    const x = pixel % width - component.minX
+    const y = Math.floor(pixel / width) - component.minY
+    const source = pixel * 4
+    const target = (y * outputWidth + x) * 4
+    image.data[target] = data[source]
+    image.data[target + 1] = data[source + 1]
+    image.data[target + 2] = data[source + 2]
+    image.data[target + 3] = data[source + 3]
+  }
+  context.putImageData(image, 0, 0)
+  return canvas
+}
+
+const tintedCanvas = (data, width, height, components) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  const image = new ImageData(new Uint8ClampedArray(data), width, height)
+  components.forEach((component, index) => {
+    const tint = ISLAND_TINTS[index % ISLAND_TINTS.length]
+    const mix = components.length > 1 ? .32 : .16
+    for (const pixel of component.pixels) {
+      const offset = pixel * 4
+      if (!image.data[offset + 3]) continue
+      image.data[offset] = Math.round(image.data[offset] * (1 - mix) + tint[0] * mix)
+      image.data[offset + 1] = Math.round(image.data[offset + 1] * (1 - mix) + tint[1] * mix)
+      image.data[offset + 2] = Math.round(image.data[offset + 2] * (1 - mix) + tint[2] * mix)
+    }
+  })
+  context.putImageData(image, 0, 0)
+  return canvas
+}
+
+export const splitPixels = async (dataUrl, input = {}) => {
+  const config = normalizeSplitConfig(input)
+  const source = await decodeDataUrl(dataUrl)
+  try {
+    const width = source.width || source.naturalWidth || 0
+    const height = source.height || source.naturalHeight || 0
+    if (!width || !height) throw new Error('像素图尺寸为空')
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.clearRect(0, 0, width, height)
+    context.drawImage(source, 0, 0)
+    const imageData = context.getImageData(0, 0, width, height)
+    const data = imageData.data
+
+    let transparent = 0
+    for (let index = 3; index < data.length; index += 4) {
+      if (data[index] < 250) transparent += 1
+    }
+    const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
+    if (autoEdge) removeEdgeBackground(data, width, height, config.tolerance)
+    context.putImageData(imageData, 0, 0)
+
+    let components = config.splitIslands
+      ? splitComponents(data, width, height, config.connectivity)
+      : wholeComponent(data, width, height)
+    if (config.minArea > 0) components = components.filter(component => component.area >= config.minArea)
+    if (!components.length) throw new Error('没有找到可见像素，请降低最小部件面积或关闭背景移除')
+
+    const previewUrl = tintedCanvas(data, width, height, components).toDataURL('image/png')
+    const parts = components.map((component, index) => {
+      const part = componentCanvas(data, width, component)
+      return {
+        id: `part-${index + 1}`,
+        index,
+        x: component.minX,
+        y: component.minY,
+        width: part.width,
+        height: part.height,
+        area: component.area,
+        dataUrl: part.toDataURL('image/png')
+      }
+    })
+    return {
+      width,
+      height,
+      previewScale: 1,
+      previewUrl,
+      parts,
+      componentCount: parts.length,
+      autoEdge
+    }
+  } finally {
+    source.close?.()
+  }
+}
+
+export const buildPixelResult = async (dataUrl, pixelInput = {}, splitInput = {}) => {
+  const pixel = await convertPixels(dataUrl, pixelInput)
+  const split = await splitPixels(pixel.dataUrl, splitInput)
+  return { ...pixel, ...split, pixel, split }
+}
