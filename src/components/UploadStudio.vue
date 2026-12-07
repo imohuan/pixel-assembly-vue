@@ -140,7 +140,7 @@
                   ></kit-select>
                 </div>
                 <p v-if="pixelConfig.algorithm === 'perfect' || pixelConfig.algorithm === 'perfectPython'" class="algorithm-note">
-                  Perfect Pixel 适合已经是像素风格的图片；网格数设为 0 表示自动识别。
+                  Perfect Pixel 适合已经是像素风格的图片；网格数和输出宽度设为 0 表示自动识别。
                 </p>
               </section>
 
@@ -184,6 +184,7 @@
                   ></kit-select>
                 </div>
                 <div class="field-grid">
+                  <label class="cfg-field"><span>输出宽度 <i>0=自动</i></span><input v-model.number="pixelConfig.perfectOutputWidth" type="number" min="0" max="4096"></label>
                   <label class="cfg-field"><span>网格宽 <i>0=自动</i></span><input v-model.number="pixelConfig.perfectGridWidth" type="number" min="0" max="4096"></label>
                   <label class="cfg-field"><span>网格高 <i>0=自动</i></span><input v-model.number="pixelConfig.perfectGridHeight" type="number" min="0" max="4096"></label>
                   <label class="cfg-field"><span>精修强度</span><input v-model.number="pixelConfig.perfectRefineIntensity" type="number" min="0" max="0.5" step="0.01"></label>
@@ -473,7 +474,7 @@ const paletteOptions = [
 const algorithmOptions = [
   { label: '标准像素化', value: 'standard' },
   { label: 'Perfect Pixel 网格检测', value: 'perfect' },
-  { label: 'Perfect Pixel Python 对齐版', value: 'perfectPython' }
+  { label: 'Perfect Pixel V2', value: 'perfectPython' }
 ]
 const perfectSampleOptions = [
   { label: '中心采样', value: 'center' },

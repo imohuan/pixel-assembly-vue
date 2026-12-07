@@ -51,6 +51,7 @@ export const PERFECT_PIXEL_DEFAULTS = Object.freeze({
 
 export const PERFECT_PIXEL_PYTHON_DEFAULTS = Object.freeze({
   perfectSampleMethod: 'center',
+  perfectOutputWidth: 0,
   perfectGridWidth: 0,
   perfectGridHeight: 0,
   perfectRefineIntensity: .25,
@@ -100,6 +101,7 @@ export const normalizePixelConfig = (config = {}) => ({
   previewScale: clamp(Math.round(number(config.previewScale, PIXEL_DEFAULTS.previewScale)), 1, 16),
   suffix: String(config.suffix ?? PIXEL_DEFAULTS.suffix).trim() || PIXEL_DEFAULTS.suffix,
   perfectSampleMethod: ['center', 'median', 'majority'].includes(config.perfectSampleMethod) ? config.perfectSampleMethod : 'center',
+  perfectOutputWidth: clamp(Math.round(number(config.perfectOutputWidth, 0)), 0, 4096),
   perfectGridWidth: clamp(Math.round(number(config.perfectGridWidth, 0)), 0, 4096),
   perfectGridHeight: clamp(Math.round(number(config.perfectGridHeight, 0)), 0, 4096),
   perfectRefineIntensity: clampNumber(config.perfectRefineIntensity, 0, .5, .25),
@@ -388,6 +390,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
       workContext.drawImage(source, 0, 0, sourceWidth, sourceHeight)
       let imageData = await perfectPixelPythonFromImageData(workContext.getImageData(0, 0, sourceWidth, sourceHeight), {
         sampleMethod: config.perfectSampleMethod,
+        outputWidth: config.perfectOutputWidth,
         gridWidth: config.perfectGridWidth,
         gridHeight: config.perfectGridHeight,
         refineIntensity: config.perfectRefineIntensity,

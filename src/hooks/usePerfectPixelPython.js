@@ -705,6 +705,21 @@ export const processPerfectPixelPython = (imageData, options = {}) => {
       ? sampleMedian(data, width, height, xCoords, yCoords)
       : sampleCenter(data, width, height, xCoords, yCoords)
   const fixed = options.fixSquare === false ? image : fixSquare(image)
+  const outputWidth = Math.round(Number(options.outputWidth) || 0)
+  if (outputWidth > 0 && outputWidth !== fixed.width) {
+    const outputHeight = Math.max(1, Math.round(outputWidth * fixed.height / fixed.width))
+    const scaled = new Uint8ClampedArray(outputWidth * outputHeight * 4)
+    for (let y = 0; y < outputHeight; y += 1) {
+      const sourceY = Math.min(fixed.height - 1, Math.floor((y + .5) * fixed.height / outputHeight))
+      for (let x = 0; x < outputWidth; x += 1) {
+        const sourceX = Math.min(fixed.width - 1, Math.floor((x + .5) * fixed.width / outputWidth))
+        const sourceOffset = (sourceY * fixed.width + sourceX) * 4
+        const outputOffset = (y * outputWidth + x) * 4
+        for (let channel = 0; channel < 4; channel += 1) scaled[outputOffset + channel] = fixed.data[sourceOffset + channel]
+      }
+    }
+    return new ImageData(scaled, outputWidth, outputHeight)
+  }
   return new ImageData(fixed.data, fixed.width, fixed.height)
 }
 
