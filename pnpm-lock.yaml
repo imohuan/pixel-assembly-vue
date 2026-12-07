@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      kit-ui-js:
+        specifier: ^1.0.1
+        version: 1.0.1(vue@3.5.47)
       vue:
         specifier: ^3.5.47
         version: 3.5.47
@@ -409,6 +412,11 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
+  kit-ui-js@1.0.1:
+    resolution: {integrity: sha512-m7907aSuiq1jusa2/92YimTSQACPELwUjuXeF9fRLyC0zygdQ+0KUVmryYcokwJlo8VLOx0onej90sAxqW828w==}
+    peerDependencies:
+      vue: ^3.0.0
+
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
 
@@ -767,6 +775,10 @@ snapshots:
 
   fsevents@2.3.3:
     optional: true
+
+  kit-ui-js@1.0.1(vue@3.5.47):
+    dependencies:
+      vue: 3.5.47
 
   magic-string@0.30.21:
     dependencies:
