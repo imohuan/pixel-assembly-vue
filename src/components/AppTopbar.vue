@@ -2,7 +2,7 @@
   <header class="app-topbar" :class="{ 'is-focus': focusMode }">
     <div class="brand">
       <div class="brand-mark">
-        <span class="material-symbols-outlined">grid_view</span>
+        <img class="brand-logo" :src="logoUrl" alt="像素拼装器">
       </div>
       <div class="brand-copy">
         <h1>像素拼装器</h1>
@@ -114,6 +114,8 @@ const props = defineProps({
   focusMode: Boolean
 })
 
+const logoUrl = `${import.meta.env.BASE_URL}logo.png`
+
 defineEmits(['toggle-focus', 'import-project', 'open-upload', 'load-test-upload'])
 
 const testUploads = ref([])
@@ -185,11 +187,9 @@ const modeDetail = computed(() => {
 .brand-mark{
   width:26px;height:26px;border-radius:5px;
   display:grid;place-items:center;
-  color:var(--accent,#c9f75a);
-  background:var(--primary,#15171a);
-  box-shadow:0 1px 2px rgba(0,0,0,.16);
+  overflow:hidden;
 }
-.brand-mark .material-symbols-outlined{font-size:16px;font-variation-settings:'FILL' 1,'wght' 500}
+.brand-logo{width:26px;height:26px;display:block;object-fit:contain}
 .brand-copy{display:flex;flex-direction:column;line-height:1.05}
 .brand-copy h1{margin:0;font-size:13px;font-weight:600;letter-spacing:-.015em;color:var(--primary,#15171a)}
 .brand-copy span{margin-top:3px;font-family:var(--font-mono);font-size:7px;letter-spacing:.16em;color:#9a958b}

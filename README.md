@@ -1,5 +1,7 @@
 # Pixel Assembly
 
+<img src="public/logo.png" alt="Pixel Assembly logo" width="96">
+
 浏览器端的像素化与部件拆分工具，支持图片像素化、手动清理和孤岛分割。
 
 ![主界面](docs/images/main.png)
