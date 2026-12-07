@@ -326,6 +326,32 @@
               </section>
 
               <section class="config-group">
+                <div class="group-title">背景剔除</div>
+                <div class="segmented segmented--four">
+                  <button type="button" :class="{ active: splitConfig.removeBg === 'auto' }" @click="splitConfig.removeBg = 'auto'">自动</button>
+                  <button type="button" :class="{ active: splitConfig.removeBg === 'edge' }" @click="splitConfig.removeBg = 'edge'">边缘</button>
+                  <button type="button" :class="{ active: splitConfig.removeBg === 'smart' }" @click="splitConfig.removeBg = 'smart'">智能边缘</button>
+                  <button type="button" :class="{ active: splitConfig.removeBg === 'none' }" @click="splitConfig.removeBg = 'none'">不处理</button>
+                </div>
+                <div v-if="splitConfig.removeBg !== 'none'" class="cfg-field is-wide stacked">
+                  <span>容差 <i>{{ splitConfig.tolerance }}</i></span>
+                  <kit-slider :model-value="splitConfig.tolerance" min="0" max="255" step="1" @update:model-value="splitConfig.tolerance = $event"></kit-slider>
+                </div>
+              </section>
+
+              <section class="config-group">
+                <div class="group-title">连接与过滤</div>
+                <div class="segmented segmented--two">
+                  <button type="button" :class="{ active: splitConfig.connectivity === 4 }" @click="splitConfig.connectivity = 4">4 邻接</button>
+                  <button type="button" :class="{ active: splitConfig.connectivity === 8 }" @click="splitConfig.connectivity = 8">8 邻接</button>
+                </div>
+                <div class="cfg-field is-wide stacked">
+                  <span>过滤零散像素 <i>{{ splitConfig.minArea }}</i></span>
+                  <kit-slider :model-value="splitConfig.minArea" min="0" max="50" step="1" @update:model-value="splitConfig.minArea = $event"></kit-slider>
+                </div>
+              </section>
+
+              <section class="config-group">
                 <div class="group-title">画布设置</div>
                 <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
               </section>
