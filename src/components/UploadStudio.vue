@@ -67,7 +67,9 @@
               :brush-size="cleanBrush.size"
               :brush-color="cleanBrush.color"
               :mode="cleanBrush.mode"
-      :wand-tolerance="cleanBrush.tolerance"
+              :wand-tolerance="cleanBrush.tolerance"
+              :canvas-settings="cleanCanvas"
+              :grid-settings="cleanGrid"
               @update:brush-size="cleanBrush.size = $event"
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
               @history="Object.assign(cleanHistory, $event)"
@@ -301,6 +303,10 @@
                   <button type="button" title="适应窗口（R）" @click="paintRef?.fitView()"><span>适应</span></button>
                 </div>
               </section>
+              <section class="config-group">
+                <div class="group-title">画布设置</div>
+                <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
+              </section>
             </template>
 
             <template v-else>
@@ -418,6 +424,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import CanvasStageLite from './CanvasStageLite.vue'
+import CanvasSettings from './CanvasSettings.vue'
 import { clamp } from '../hooks/useImageUtils'
 import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
 
@@ -447,6 +454,8 @@ const cleanBaseUrl = ref('')
 const cleanedUrl = ref('')
 const cleanKey = ref(0)
 const cleanBrush = reactive({ size: 3, color: '#ffffff', mode: 'paint', tolerance: 32 })
+const cleanCanvas = reactive({ background: '#f7f5ef', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
+const cleanGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
 const cleanHistory = reactive({ canUndo: false, canRedo: false })
 const partFrame = reactive({ width: 2, color: '#c9f75a' })
 const downsampleOptions = [
@@ -751,6 +760,8 @@ const resetSplitConfig = () => {
 const resetClean = () => {
   paintRef.value?.reset()
 }
+const updateCleanCanvas = patch => Object.assign(cleanCanvas, patch)
+const updateCleanGrid = patch => Object.assign(cleanGrid, patch)
 
 const goStep = async nextStep => {
   if (nextStep === 1) {

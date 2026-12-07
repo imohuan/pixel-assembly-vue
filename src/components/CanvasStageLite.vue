@@ -33,7 +33,9 @@ const props = defineProps({
   brushSize: { type: Number, default: 1 },
   brushColor: { type: String, default: '#ffffff' },
   mode: { type: String, default: 'paint' },
-  wandTolerance: { type: Number, default: 32 }
+  wandTolerance: { type: Number, default: 32 },
+  canvasSettings: { type: Object, default: null },
+  gridSettings: { type: Object, default: null }
 })
 
 const emit = defineEmits(['update:brushSize', 'pick-color', 'history'])
@@ -111,6 +113,8 @@ watch(() => props.brushSize, value => editor.applyBrushSize(value))
 watch(() => props.brushColor, value => editor.applyBrushColor(value))
 watch(() => props.mode, value => editor.setBrushMode(value), { immediate: true })
 watch(() => props.wandTolerance, value => editor.applyWandTolerance(value))
+watch(() => props.canvasSettings, value => value && editor.updateCanvasSettings(value), { deep: true, immediate: true })
+watch(() => props.gridSettings, value => value && editor.updateGridSettings(value), { deep: true, immediate: true })
 watch(() => [editor.canUndo, editor.canRedo], emitHistory)
 watch(() => editor.editing, () => emitHistory())
 
