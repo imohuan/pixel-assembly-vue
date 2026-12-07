@@ -104,7 +104,12 @@ const loadSource = async () => {
     return
   }
   try {
-    sourceImage = await decodeDataUrl(props.src)
+    const image = await decodeDataUrl(props.src)
+    const canvas = document.createElement('canvas')
+    canvas.width = image.width || image.naturalWidth || 1
+    canvas.height = image.height || image.naturalHeight || 1
+    canvas.getContext('2d').drawImage(image, 0, 0)
+    sourceImage = canvas
     if (disposed) return
     render()
   } catch {
