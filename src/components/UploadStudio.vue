@@ -1044,6 +1044,12 @@ const handleStudioKey = event => {
   if (mod && key === 'z') {
     event.preventDefault()
     event.shiftKey ? paintRef.value?.redo() : paintRef.value?.undo()
+  } else if (mod && key === 'c') {
+    event.preventDefault()
+    paintRef.value?.copySelection()
+  } else if (mod && key === 'v') {
+    event.preventDefault()
+    paintRef.value?.pasteSelection()
   } else if (mod && key === 'y') {
     event.preventDefault()
     paintRef.value?.redo()

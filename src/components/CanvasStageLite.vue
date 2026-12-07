@@ -143,6 +143,8 @@ const deleteSelection = () => editor.deleteSelectionPixels()
 const fillSelection = () => editor.fillSelection(props.brushColor)
 const clearSelection = () => editor.clearSelection()
 const invertSelection = () => editor.invertSelection()
+const copySelection = () => editor.copySelected()
+const pasteSelection = () => editor.pasteOrClipboardImage()
 
 defineExpose({
   undo,
@@ -156,6 +158,8 @@ defineExpose({
   fillSelection,
   clearSelection,
   invertSelection,
+  copySelection,
+  pasteSelection,
   get hoverColor() { return editor.hoverColor },
   get selectionCount() { return editor.selectionCount }
 })
