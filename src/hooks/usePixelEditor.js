@@ -109,15 +109,16 @@ export const usePixelEditor=(options={})=>{
   const worldToScreen=(x,y)=>({x:(x-state.camera.x)*state.camera.scale+stage.clientWidth/2,y:(y-state.camera.y)*state.camera.scale+stage.clientHeight/2})
   const screenToWorld=(x,y)=>({x:(x-stage.clientWidth/2)/state.camera.scale+state.camera.x,y:(y-stage.clientHeight/2)/state.camera.scale+state.camera.y})
   const drawCanvasBackground=(target,width,height)=>{
-    if(!state.canvas.transparent){target.fillStyle=state.canvas.background;target.fillRect(0,0,width,height);return}
     if(!checkerPattern){
       const tile=document.createElement('canvas');tile.width=16;tile.height=16
       const context=tile.getContext('2d')
-      context.fillStyle='#e4e1db';context.fillRect(0,0,16,16)
-      context.fillStyle='#f8f6f1';context.fillRect(0,0,8,8);context.fillRect(8,8,8,8)
+      context.fillStyle=state.canvas.transparent?'rgba(0,0,0,.45)':'#e4e1db';context.fillRect(0,0,16,16)
+      context.fillStyle=state.canvas.transparent?'rgba(0,0,0,.25)':'#f8f6f1';context.fillRect(0,0,8,8);context.fillRect(8,8,8,8)
       checkerPattern=target.createPattern(tile,'repeat')
     }
     target.fillStyle=checkerPattern;target.fillRect(0,0,width,height)
+    if(!state.canvas.transparent)return
+    target.globalCompositeOperation='source-over'
   }
   const drawGrid=()=>{
     if(!stage)return
