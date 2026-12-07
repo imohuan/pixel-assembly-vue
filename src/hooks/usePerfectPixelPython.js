@@ -124,11 +124,7 @@ const estimateGradientScales = (data, width, height) => {
 }
 
 const roundHalfEven = value => {
-  const floor = Math.floor(value)
-  const difference = value - floor
-  if (difference > .5) return floor + 1
-  if (difference < .5) return floor
-  return floor % 2 ? floor + 1 : floor
+  return Math.round(value)
 }
 
 const fft1d = input => {
@@ -218,7 +214,7 @@ const fft1dBluestein = input => {
   const paddedSize = nextPowerOfTwo(size * 2 - 1)
   const chirp = new Float64Array(size * 2)
   for (let index = 0; index < size; index += 1) {
-    const angle = Math.PI * (index * index % (size * 2)) / size
+    const angle = -Math.PI * (index * index % (size * 2)) / size
     const cosine = Math.cos(angle)
     const sine = Math.sin(angle)
     chirp[index * 2] = input[index * 2] * cosine - input[index * 2 + 1] * sine
@@ -226,10 +222,9 @@ const fft1dBluestein = input => {
   }
   const kernel = new Float64Array(paddedSize * 2)
   for (let index = 0; index < size; index += 1) {
-    const sourceIndex = index <= size - index ? index : size - index
-    const angle = Math.PI * (sourceIndex * sourceIndex % (size * 2)) / size
+    const angle = Math.PI * (index * index % (size * 2)) / size
     kernel[index * 2] = Math.cos(angle)
-    kernel[index * 2 + 1] = -Math.sin(angle)
+    kernel[index * 2 + 1] = Math.sin(angle)
     if (index) {
       kernel[(paddedSize - index) * 2] = kernel[index * 2]
       kernel[(paddedSize - index) * 2 + 1] = kernel[index * 2 + 1]
@@ -261,7 +256,7 @@ const fft1dBluestein = input => {
   }
   const output = new Float64Array(size * 2)
   for (let index = 0; index < size; index += 1) {
-    const angle = Math.PI * (index * index % (size * 2)) / size
+    const angle = -Math.PI * (index * index % (size * 2)) / size
     const cosine = Math.cos(angle)
     const sine = Math.sin(angle)
     output[index * 2] = convolution[index * 2] * cosine - convolution[index * 2 + 1] * sine
@@ -308,10 +303,10 @@ const smooth1d = (values, kernelSize = 17) => {
   const total = kernel.reduce((left, right) => left + right, 0)
   return values.map((_, index) => {
     let sum = 0
-    for (let offset = 0; offset < size; offset += 1) {
-      const sourceIndex = index - offset + (size >> 1)
+    for (let kernelIndex = 0; kernelIndex < size; kernelIndex += 1) {
+      const sourceIndex = index + kernelIndex - (size >> 1)
       if (sourceIndex < 0 || sourceIndex >= values.length) continue
-      sum += values[sourceIndex] * kernel[offset]
+      sum += values[sourceIndex] * kernel[kernelIndex]
     }
     return sum / (total + 1e-8)
   })
@@ -327,6 +322,10 @@ const detectFftPeak = (values, peakWidth = 6) => {
   if (max - min < 1e-8) return null
   const normalized = values.map(value => (value - min) / (max - min))
   const smoothed = smooth1d(normalized)
+  let smoothedMax = Number.NEGATIVE_INFINITY
+  for (const value of smoothed) {
+    if (value > smoothedMax) smoothedMax = value
+  }
   const center = smoothed.length >> 1
   const candidates = []
   for (let index = 1; index < smoothed.length - 1; index += 1) {
@@ -338,7 +337,7 @@ const detectFftPeak = (values, peakWidth = 6) => {
         break
       }
     }
-    if (!isPeak || smoothed[index] < max * .35) continue
+    if (!isPeak || smoothed[index] < smoothedMax * .35) continue
     let climb = 0
     for (let scan = index; scan > 0; scan -= 1) {
       if (smoothed[scan] > smoothed[scan - 1]) climb = Math.abs(smoothed[index] - smoothed[scan - 1])
@@ -362,15 +361,13 @@ const detectFftPeak = (values, peakWidth = 6) => {
 const estimateFft = (data, width, height) => {
   const gray = rgbToGray(data, width, height)
   const magnitude = computeFftMagnitude(gray, width, height)
-  const bandRow = width >> 1
-  const bandColumn = height >> 1
   const rowSum = new Array(height).fill(0)
   const columnSum = new Array(width).fill(0)
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const value = magnitude[y * width + x]
-      if (x >= width / 2 - bandRow && x < width / 2 + bandRow) rowSum[y] += value
-      if (y >= height / 2 - bandColumn && y < height / 2 + bandColumn) columnSum[x] += value
+      rowSum[y] += value
+      columnSum[x] += value
     }
   }
   const rowScale = detectFftPeak(rowSum)
@@ -385,7 +382,9 @@ const estimateFft = (data, width, height) => {
 const computeFftMagnitude = (input, width, height) => {
   const rowTransformed = new Float64Array(width * height * 2)
   for (let y = 0; y < height; y += 1) {
-    rowTransformed.set(fft1dAny(input.slice(y * width, y * width + width)), y * width * 2)
+    const row = new Float64Array(width * 2)
+    for (let x = 0; x < width; x += 1) row[x * 2] = input[y * width + x]
+    rowTransformed.set(fft1dAny(row), y * width * 2)
   }
   const columnInput = new Float64Array(width * height * 2)
   for (let y = 0; y < height; y += 1) {
@@ -459,11 +458,11 @@ const detectModeGrid = (data, width, height) => {
 }
 
 const findBestGrid = (origin, rangeMinimum, rangeMaximum, profile) => {
-  const center = roundHalfEven(origin)
+  const center = Math.round(origin)
   let best = center
   let bestValue = -1
-  for (let offset = -roundHalfEven(rangeMinimum); offset <= roundHalfEven(rangeMaximum); offset += 1) {
-    const candidate = roundHalfEven(origin + offset)
+  for (let offset = -Math.round(rangeMinimum); offset <= Math.round(rangeMaximum); offset += 1) {
+    const candidate = Math.round(origin + offset)
     if (candidate <= 0 || candidate >= profile.length - 1) continue
     if (profile[candidate] > profile[candidate - 1] && profile[candidate] > profile[candidate + 1] && profile[candidate] > bestValue) {
       bestValue = profile[candidate]
@@ -691,8 +690,9 @@ export const processPerfectPixelPython = (imageData, options = {}) => {
   if (!gridWidth || !gridHeight) {
     const pixelWidth = width / detected.gridWidth
     const pixelHeight = height / detected.gridHeight
-    const ratio = pixelWidth / pixelHeight > pixelHeight / pixelWidth ? pixelWidth / pixelHeight : pixelHeight / pixelWidth
-    const pixelSize = ratio > MAX_ASPECT_RATIO ? Math.min(pixelWidth, pixelHeight) : (pixelWidth + pixelHeight) / 2
+    const pixelSize = pixelWidth / pixelHeight > MAX_ASPECT_RATIO || pixelHeight / pixelWidth > MAX_ASPECT_RATIO
+      ? Math.min(pixelWidth, pixelHeight)
+      : (pixelWidth + pixelHeight) / 2
     detected = {
       gridWidth: roundHalfEven(width / pixelSize),
       gridHeight: roundHalfEven(height / pixelSize)
