@@ -107,7 +107,7 @@ export const normalizePixelConfig = (config = {}) => ({
 })
 
 export const normalizeSplitConfig = (config = {}) => ({
-  removeBg: ['auto', 'edge', 'none'].includes(config.removeBg) ? config.removeBg : SPLIT_DEFAULTS.removeBg,
+  removeBg: ['auto', 'edge', 'smart', 'none'].includes(config.removeBg) ? config.removeBg : SPLIT_DEFAULTS.removeBg,
   tolerance: clamp(Math.round(number(config.tolerance, SPLIT_DEFAULTS.tolerance)), 0, 255),
   connectivity: Number(config.connectivity) === 8 ? 8 : 4,
   splitIslands: config.splitIslands !== false,
@@ -568,6 +568,124 @@ const removeEdgeBackground = (data, width, height, tolerance) => {
   }
 }
 
+const removeEdgeBackgroundSmart = (data, width, height, tolerance) => {
+  const total = width * height
+  const samples = [
+    data[0], data[1], data[2],
+    data[(width - 1) * 4], data[(width - 1) * 4 + 1], data[(width - 1) * 4 + 2],
+    data[(height - 1) * width * 4], data[(height - 1) * width * 4 + 1], data[(height - 1) * width * 4 + 2],
+    data[(total - 1) * 4], data[(total - 1) * 4 + 1], data[(total - 1) * 4 + 2]
+  ]
+  const strictTolerance = Math.max(2, Math.round(tolerance * .35))
+  const strict = new Uint8Array(total)
+  const broad = new Uint8Array(total)
+  const protect = new Uint8Array(total)
+  const closeToSample = (offset, limit) => {
+    for (let sample = 0; sample < samples.length; sample += 3) {
+      if (Math.abs(data[offset] - samples[sample]) <= limit
+        && Math.abs(data[offset + 1] - samples[sample + 1]) <= limit
+        && Math.abs(data[offset + 2] - samples[sample + 2]) <= limit) return true
+    }
+    return false
+  }
+  for (let index = 0; index < total; index += 1) {
+    const offset = index * 4
+    if (data[offset + 3] < 16) {
+      strict[index] = 1
+      broad[index] = 1
+      continue
+    }
+    broad[index] = closeToSample(offset, tolerance) ? 1 : 0
+    strict[index] = closeToSample(offset, strictTolerance) ? 1 : 0
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x
+      if (!broad[index]) continue
+      const colors = new Set()
+      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+        const ny = y + offsetY
+        if (ny < 0 || ny >= height) continue
+        for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+          const nx = x + offsetX
+          if (nx < 0 || nx >= width) continue
+          const at = (ny * width + nx) * 4
+          if (data[at + 3] < 16) continue
+          colors.add((data[at] >> 4) << 8 | (data[at + 1] >> 4) << 4 | (data[at + 2] >> 4))
+          if (colors.size >= 6) break
+        }
+        if (colors.size >= 6) break
+      }
+      if (colors.size >= 6) protect[index] = 1
+    }
+  }
+
+  const sealed = new Uint8Array(total)
+  for (let index = 0; index < total; index += 1) {
+    if (broad[index] && !protect[index]) continue
+    const x = index % width
+    const y = Math.floor(index / width)
+    for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+      const ny = y + offsetY
+      if (ny < 0 || ny >= height) continue
+      for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+        const nx = x + offsetX
+        if (nx < 0 || nx >= width) continue
+        sealed[ny * width + nx] = 1
+      }
+    }
+  }
+
+  const safe = new Uint8Array(total)
+  const queue = new Int32Array(total)
+  let head = 0
+  let tail = 0
+  const push = index => {
+    if (safe[index] || !strict[index] || protect[index] || sealed[index]) return
+    safe[index] = 1
+    queue[tail++] = index
+  }
+  for (let x = 0; x < width; x += 1) {
+    push(x)
+    push((height - 1) * width + x)
+  }
+  for (let y = 0; y < height; y += 1) {
+    push(y * width)
+    push(y * width + width - 1)
+  }
+  while (head < tail) {
+    const index = queue[head++]
+    const x = index % width
+    const y = Math.floor(index / width)
+    if (x > 0) push(index - 1)
+    if (x < width - 1) push(index + 1)
+    if (y > 0) push(index - width)
+    if (y < height - 1) push(index + width)
+  }
+
+  const remove = new Uint8Array(total)
+  remove.set(safe)
+  for (let index = 0; index < total; index += 1) {
+    if (!safe[index]) continue
+    const x = index % width
+    const y = Math.floor(index / width)
+    for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+      const ny = y + offsetY
+      if (ny < 0 || ny >= height) continue
+      for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+        const nx = x + offsetX
+        if (nx < 0 || nx >= width) continue
+        const next = ny * width + nx
+        if (broad[next] && !protect[next]) remove[next] = 1
+      }
+    }
+  }
+  for (let index = 0; index < total; index += 1) {
+    if (remove[index]) data[index * 4 + 3] = 0
+  }
+}
+
 const sortComponentsByLayout = components => {
   if (components.length < 2) return components
   const heights = components.map(component => component.maxY - component.minY + 1).sort((a, b) => a - b)
@@ -759,8 +877,10 @@ export const splitPixels = async (dataUrl, input = {}) => {
     for (let index = 3; index < data.length; index += 4) {
       if (data[index] < 250) transparent += 1
     }
+    const smartEdge = config.removeBg === 'smart'
     const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
-    if (autoEdge) removeEdgeBackground(data, width, height, config.tolerance)
+    if (smartEdge) removeEdgeBackgroundSmart(data, width, height, config.tolerance)
+    else if (autoEdge) removeEdgeBackground(data, width, height, config.tolerance)
     context.putImageData(imageData, 0, 0)
 
     let components = config.splitIslands
@@ -790,7 +910,7 @@ export const splitPixels = async (dataUrl, input = {}) => {
       previewUrl,
       parts,
       componentCount: parts.length,
-      autoEdge
+      autoEdge: autoEdge || smartEdge
     }
   } finally {
     source.close?.()

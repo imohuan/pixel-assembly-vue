@@ -324,11 +324,13 @@
 
               <section class="config-group">
                 <div class="group-title">背景移除</div>
-                <div class="segmented">
+                <div class="segmented segmented--four">
                   <button type="button" :class="{ active: splitConfig.removeBg === 'auto' }" @click="splitConfig.removeBg = 'auto'">自动</button>
                   <button type="button" :class="{ active: splitConfig.removeBg === 'edge' }" @click="splitConfig.removeBg = 'edge'">边缘</button>
+                  <button type="button" :class="{ active: splitConfig.removeBg === 'smart' }" @click="splitConfig.removeBg = 'smart'">智能边缘</button>
                   <button type="button" :class="{ active: splitConfig.removeBg === 'none' }" @click="splitConfig.removeBg = 'none'">不处理</button>
                 </div>
+                <p v-if="splitConfig.removeBg === 'smart'" class="split-note">只清除与画布边缘连通的低复杂度背景，保护人物内部细节。</p>
                 <div v-if="splitConfig.removeBg !== 'none'" class="cfg-field is-wide stacked">
                   <span>容差 <i>{{ splitConfig.tolerance }}</i></span>
                   <kit-slider :model-value="splitConfig.tolerance" min="0" max="255" step="1" @update:model-value="splitConfig.tolerance = $event"></kit-slider>
@@ -1324,6 +1326,8 @@ onBeforeUnmount(() => {
 .segmented{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;border-radius:5px;background:var(--surface-container-low,#f3f0e9)}
 .segmented--two{grid-template-columns:1fr 1fr}
 .segmented--three{grid-template-columns:1fr 1fr 1fr}
+.segmented--four{grid-template-columns:repeat(4,1fr)}
+.split-note{margin:5px 0 0;font-size:8px;line-height:1.5;color:#a29b8e}
 .segmented button{height:22px;border-radius:3px;font-size:9px;font-weight:600;color:#817b6e;transition:background var(--transition-fast),color var(--transition-fast)}
 .segmented button.active{background:var(--surface-container-lowest,#fffefa);color:var(--primary,#15171a);box-shadow:0 1px 3px rgba(70,64,50,.12)}
 .segmented button kbd{margin-left:3px;padding:0 3px;border-radius:2px;background:rgba(0,0,0,.06);font-family:var(--font-mono);font-size:7px;font-weight:600;color:#8d877a}
