@@ -60,7 +60,7 @@ export const PERFECT_PIXEL_PYTHON_DEFAULTS = Object.freeze({
 export const SPLIT_DEFAULTS = Object.freeze({
   removeBg: 'auto',
   tolerance: 32,
-  connectivity: 4,
+  connectivity: 8,
   splitIslands: true,
   minArea: 0
 })
