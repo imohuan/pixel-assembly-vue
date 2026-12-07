@@ -522,6 +522,10 @@ export const usePixelEditor=(options={})=>{
   const SELECT_MODES=['select-rect','select-wand']
   const isSelectMode=mode=>SELECT_MODES.includes(mode)
   const selectionOp=event=>event.shiftKey?'add':(event.ctrlKey||event.metaKey)?'subtract':'replace'
+  const updateDragSelectionOp=(target,event)=>{
+    if(event.shiftKey)target.op='add'
+    else if(event.ctrlKey||event.metaKey)target.op='subtract'
+  }
   const resetSelection=()=>{state.selection=createSelection()}
   const selectionObject=()=>state.objects.find(item=>item.id===state.editing)
   const setSelectionMask=(mask,object,op)=>{
@@ -937,6 +941,7 @@ export const usePixelEditor=(options={})=>{
       const inside=point.x>=object.x&&point.y>=object.y&&point.x<object.x+object.width&&point.y<object.y+object.height
       if(!inside)return
       const local=layerPixel(object,point)
+      updateDragSelectionOp(drag,event)
       if(local.x===drag.last.x&&local.y===drag.last.y)return
       const now=performance.now()
       if(now-drag.time<45)return
@@ -951,6 +956,7 @@ export const usePixelEditor=(options={})=>{
     if(drag.type==='edit-select'){
       const object=state.objects.find(item=>item.id===drag.id);if(!object)return
       const rect=stage.getBoundingClientRect(),point=screenToWorld(event.clientX-rect.left,event.clientY-rect.top)
+      updateDragSelectionOp(drag,event)
       drag.current=layerPixelUnclamped(object,point);drag.changed=true;render(false);return
     }
     if(drag.type==='pan'){state.camera.x=drag.cameraX-(event.clientX-drag.startX)/state.camera.scale;state.camera.y=drag.cameraY-(event.clientY-drag.startY)/state.camera.scale;render(false);return}
