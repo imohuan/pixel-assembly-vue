@@ -426,13 +426,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import CanvasStageLite from './CanvasStageLite.vue'
 import { clamp } from '../hooks/useImageUtils'
-import { PERFECT_PIXEL_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
+import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
 
 const props = defineProps({ images: { type: Array, required: true } })
 const emit = defineEmits(['close', 'assets'])
 
 const step = ref(1)
-const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_DEFAULTS })
+const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
 const pixelResult = ref(null)
 const splitResult = ref(null)
