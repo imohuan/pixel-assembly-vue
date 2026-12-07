@@ -308,7 +308,7 @@
                 <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
               </section>
               <section class="config-group">
-                <CleanupExport :width="pixelResult?.width || 0" :height="pixelResult?.height || 0" @download="downloadCleanImage" />
+                <CleanupExport :width="pixelResult?.width || 0" :height="pixelResult?.height || 0" :source="cleanExportSource" @download="downloadCleanImage" />
               </section>
             </template>
 
@@ -493,6 +493,7 @@ const firstImageName = computed(() => props.images[0]?.name || '未命名图片'
 const parts = computed(() => splitResult.value?.parts || [])
 const busy = computed(() => pixelPending.value || splitPending.value)
 const cleanSource = computed(() => cleanBaseUrl.value || pixelResult.value?.dataUrl || '')
+const cleanExportSource = computed(() => paintRef.value?.getDataUrl() || cleanSource.value)
 const cleanDirty = computed(() => cleanHistory.canUndo || cleanHistory.canRedo)
 const zoomLabel = computed(() => `${Math.round(view.value.scale * 100)}%`)
 const zoomPercent = computed(() => Math.round(Number(view.value?.scale || 1) * 100))

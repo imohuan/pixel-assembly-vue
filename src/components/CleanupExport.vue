@@ -25,6 +25,7 @@
         <span>×</span>
         <label>高 <input :value="exportHeight" type="number" min="1" :max="MAX_SIDE" @change="setHeight($event.target.value)"></label>
         <em>px</em>
+        <span class="file-size" :class="{ 'is-measuring': measuring }">{{ fileSizeText }}</span>
       </div>
     </div>
 
@@ -37,18 +38,24 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { decodeDataUrl } from '../hooks/useImageUtils'
 
 const MAX_SIDE = 4080
 const BASE_MULTIPLIERS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128]
 
 const props = defineProps({
   width: { type: Number, default: 0 },
-  height: { type: Number, default: 0 }
+  height: { type: Number, default: 0 },
+  source: { type: String, default: '' }
 })
 
 const emit = defineEmits(['download'])
 const exportWidth = ref(props.width)
 const exportHeight = ref(props.height)
+const fileSize = ref(0)
+const measuring = ref(false)
+let sizeTimer = 0
+let sizeToken = 0
 
 const validSize = computed(() => exportWidth.value > 0 && exportHeight.value > 0)
 const isSameSize = computed(() => exportWidth.value === props.width && exportHeight.value === props.height)
@@ -57,11 +64,17 @@ const maxMultiplier = computed(() => {
   return Math.floor(MAX_SIDE / Math.max(props.width, props.height))
 })
 const multipliers = computed(() => BASE_MULTIPLIERS.filter(value => value <= maxMultiplier.value))
+const fileSizeText = computed(() => {
+  if (!validSize.value) return ''
+  if (measuring.value) return '计算中…'
+  return fileSize.value ? formatBytes(fileSize.value) : '—'
+})
 
 watch(() => [props.width, props.height], ([width, height]) => {
   exportWidth.value = width
   exportHeight.value = height
 })
+watch([() => props.source, exportWidth, exportHeight], scheduleMeasure, { immediate: true })
 
 const normalize = value => Math.max(1, Math.min(MAX_SIDE, Math.round(Number(value) || 1)))
 const applyMultiplier = value => {
@@ -96,6 +109,51 @@ const fitHeight = value => {
 }
 const setWidth = value => fitWidth(value)
 const setHeight = value => fitHeight(value)
+const formatBytes = value => {
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(2)} MB`
+}
+const dataUrlByteSize = value => {
+  const encoded = value.split(',', 2)[1] || ''
+  const padding = (encoded.match(/=*$/) || [''])[0].length
+  return Math.max(0, Math.floor(encoded.length * 3 / 4) - padding)
+}
+const measureFileSize = async token => {
+  if (!validSize.value) {
+    fileSize.value = 0
+    measuring.value = false
+    return
+  }
+  measuring.value = true
+  try {
+    if (exportWidth.value === props.width && exportHeight.value === props.height && props.source.startsWith('data:')) {
+      fileSize.value = dataUrlByteSize(props.source)
+      return
+    }
+    const source = await decodeDataUrl(props.source)
+    if (token !== sizeToken) return
+    const canvas = document.createElement('canvas')
+    canvas.width = exportWidth.value
+    canvas.height = exportHeight.value
+    const context = canvas.getContext('2d')
+    context.imageSmoothingEnabled = false
+    context.clearRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (token === sizeToken) fileSize.value = blob?.size || 0
+  } catch {
+    if (token === sizeToken) fileSize.value = 0
+  } finally {
+    if (token === sizeToken) measuring.value = false
+  }
+}
+function scheduleMeasure() {
+  clearTimeout(sizeTimer)
+  const token = ++sizeToken
+  measuring.value = true
+  sizeTimer = setTimeout(() => measureFileSize(token), 220)
+}
 </script>
 
 <style scoped>
@@ -122,5 +180,7 @@ const setHeight = value => fitHeight(value)
 .size-row input:focus{outline:1px solid var(--accent-strong);border-color:var(--accent-strong)}
 .size-row span,.size-row em{font-size:9px;font-style:normal;color:#a29b8e}
 .size-row em{flex-shrink:0}
+.size-row .file-size{flex-shrink:0;white-space:nowrap;font-family:var(--font-mono);font-size:8px;font-weight:600;color:#5d701f}
+.size-row .file-size.is-measuring{font-weight:400;color:#a29b8e}
 .export-empty{margin:0;padding:5px 7px;border-radius:4px;background:#f3f0e9;font-size:8px;color:#9f988b}
 </style>
