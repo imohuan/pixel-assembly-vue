@@ -13,7 +13,7 @@ const ISLAND_TINTS = [
 ]
 
 export const PIXEL_DEFAULTS = Object.freeze({
-  algorithm: 'standard',
+  algorithm: 'perfectPython',
   width: 160,
   height: 0,
   maxSide: 2048,
