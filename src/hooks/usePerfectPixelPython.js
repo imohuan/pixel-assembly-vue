@@ -131,6 +131,50 @@ const roundHalfEven = value => {
   return floor % 2 ? floor + 1 : floor
 }
 
+const fft1d = input => {
+  const size = input.length
+  if (size <= 1) {
+    const output = new Float64Array(2)
+    output[0] = input[0] || 0
+    return output
+  }
+  const output = new Float64Array(size * 2)
+  for (let frequency = 0; frequency < size; frequency += 1) {
+    let real = 0
+    let imaginary = 0
+    for (let sample = 0; sample < size; sample += 1) {
+      const angle = -2 * Math.PI * frequency * sample / size
+      const value = input[sample]
+      real += value * Math.cos(angle)
+      imaginary += value * Math.sin(angle)
+    }
+    output[frequency * 2] = real
+    output[frequency * 2 + 1] = imaginary
+  }
+  return output
+}
+
+const fft2 = (input, width, height) => {
+  const rowTransformed = new Float64Array(width * height * 2)
+  for (let y = 0; y < height; y += 1) {
+    rowTransformed.set(fft1d(input.slice(y * width, y * width + width)), y * width * 2)
+  }
+  const columnInput = new Float64Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) columnInput[y * width + x] = rowTransformed[(y * width + x) * 2]
+  }
+  const output = new Float64Array(width * height)
+  for (let x = 0; x < width; x += 1) {
+    const transformed = fft1d(columnInput.slice(x * height, x * height + height))
+    for (let y = 0; y < height; y += 1) {
+      const real = transformed[y * 2]
+      const imag = transformed[y * 2 + 1]
+      output[y * width + x] = Math.log1p(Math.hypot(real, imag))
+    }
+  }
+  return output
+}
+
 const smooth1d = (values, kernelSize = 17) => {
   const size = Math.max(3, kernelSize % 2 ? kernelSize : kernelSize + 1)
   const sigma = size / 6
@@ -149,6 +193,107 @@ const smooth1d = (values, kernelSize = 17) => {
     }
     return sum / (total + 1e-8)
   })
+}
+
+const detectFftPeak = (values, peakWidth = 6) => {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  if (max - min < 1e-8) return null
+  const normalized = values.map(value => (value - min) / (max - min))
+  const smoothed = smooth1d(normalized)
+  const center = smoothed.length >> 1
+  const candidates = []
+  for (let index = 1; index < smoothed.length - 1; index += 1) {
+    let isPeak = true
+    for (let offset = 1; offset < peakWidth; offset += 1) {
+      if (index - offset < 0 || index + offset >= smoothed.length) continue
+      if (smoothed[index - offset + 1] < smoothed[index - offset] || smoothed[index + offset - 1] < smoothed[index + offset]) {
+        isPeak = false
+        break
+      }
+    }
+    if (!isPeak || smoothed[index] < Math.max(...smoothed) * .35) continue
+    let climb = 0
+    for (let scan = index; scan > 0; scan -= 1) {
+      if (smoothed[scan] > smoothed[scan - 1]) climb = Math.abs(smoothed[index] - smoothed[scan - 1])
+      else break
+    }
+    let fall = 0
+    for (let scan = index; scan < smoothed.length - 1; scan += 1) {
+      if (smoothed[scan] > smoothed[scan + 1]) fall = Math.abs(smoothed[index] - smoothed[scan + 1])
+      else break
+    }
+    candidates.push({ index, score: Math.max(climb, fall) })
+  }
+  const left = candidates.filter(candidate => candidate.index < center - 6 && candidate.index > center * .25)
+    .sort((first, second) => second.score - first.score)
+  const right = candidates.filter(candidate => candidate.index > center + 6 && candidate.index < center * 1.75)
+    .sort((first, second) => second.score - first.score)
+  if (!left.length || !right.length) return null
+  return Math.abs(right[0].index - left[0].index) / 2
+}
+
+const estimateFft = (data, width, height) => {
+  const gray = rgbToGray(data, width, height)
+  const magnitude = computeFftMagnitude(gray, width, height)
+  const bandRow = width >> 1
+  const bandColumn = height >> 1
+  const rowSum = new Array(height).fill(0)
+  const columnSum = new Array(width).fill(0)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const value = magnitude[y * width + x]
+      if (x >= width / 2 - bandRow && x < width / 2 + bandRow) rowSum[y] += value
+      if (y >= height / 2 - bandColumn && y < height / 2 + bandColumn) columnSum[x] += value
+    }
+  }
+  const rowScale = detectFftPeak(rowSum)
+  const columnScale = detectFftPeak(columnSum)
+  if (!rowScale || !columnScale || columnScale <= 0) return null
+  return {
+    gridWidth: roundHalfEven(columnScale),
+    gridHeight: roundHalfEven(rowScale)
+  }
+}
+
+const computeFftMagnitude = (input, width, height) => {
+  const rowTransformed = new Float64Array(width * height * 2)
+  for (let y = 0; y < height; y += 1) {
+    rowTransformed.set(fft1d(input.slice(y * width, y * width + width)), y * width * 2)
+  }
+  const columnInput = new Float64Array(width * height * 2)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      columnInput[(y * width + x) * 2] = rowTransformed[(y * width + x) * 2]
+      columnInput[(y * width + x) * 2 + 1] = rowTransformed[(y * width + x) * 2 + 1]
+    }
+  }
+  const rawMagnitude = new Float64Array(width * height)
+  for (let x = 0; x < width; x += 1) {
+    const column = new Float64Array(height * 2)
+    for (let y = 0; y < height; y += 1) {
+      column[y * 2] = columnInput[(y * width + x) * 2]
+      column[y * 2 + 1] = columnInput[(y * width + x) * 2 + 1]
+    }
+    const transformed = fft1d(column)
+    for (let y = 0; y < height; y += 1) rawMagnitude[y * width + x] = Math.hypot(transformed[y * 2], transformed[y * 2 + 1])
+  }
+  const magnitude = new Float64Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const shiftedY = (y + (height >> 1)) % height
+      const shiftedX = (x + (width >> 1)) % width
+      magnitude[shiftedY * width + shiftedX] = 1 - Math.log1p(rawMagnitude[y * width + x])
+    }
+  }
+  return normalizeArray(Array.from(magnitude))
+}
+
+const normalizeArray = values => {
+  const minimum = Math.min(...values)
+  const maximum = Math.max(...values)
+  if (maximum - minimum < 1e-8) return values.map(() => 0)
+  return values.map(value => (value - minimum) / (maximum - minimum))
 }
 
 const detectModeGrid = (data, width, height) => {
@@ -390,7 +535,7 @@ const fixSquare = image => {
   return { width: image.width + 1, height: image.height, data: output }
 }
 
-export const perfectPixelPythonFromImageData = (imageData, options = {}) => {
+const processPerfectPixelPython = (imageData, options = {}) => {
   const width = imageData.width
   const height = imageData.height
   const data = imageData.data
@@ -401,8 +546,18 @@ export const perfectPixelPythonFromImageData = (imageData, options = {}) => {
   let detected = gridWidth > 0 && gridHeight > 0
     ? { gridWidth, gridHeight }
     : null
-  if (!detected) detected = estimateGradient(data, width, height)
-  if (!detected) throw new Error('Perfect Pixel Python 未识别到有效网格')
+  if (detected === null) {
+    const fftGrid = estimateFft(data, width, height)
+    if (fftGrid) {
+      const pixelWidth = width / fftGrid.gridWidth
+      const pixelHeight = height / fftGrid.gridHeight
+      const invalidSize = Math.min(pixelWidth, pixelHeight) < MIN_GRID_SIZE || Math.max(pixelWidth, pixelHeight) > MAX_GRID_SIZE
+      const invalidRatio = pixelWidth / pixelHeight > MAX_ASPECT_RATIO || pixelHeight / pixelWidth > MAX_ASPECT_RATIO
+      if (!invalidSize && !invalidRatio) detected = fftGrid
+    }
+    if (!detected) detected = estimateGradient(data, width, height)
+    if (!detected) throw new Error('Perfect Pixel Python 未识别到有效网格')
+  }
   if (!gridWidth || !gridHeight) {
     const pixelWidth = width / detected.gridWidth
     const pixelHeight = height / detected.gridHeight
@@ -421,6 +576,32 @@ export const perfectPixelPythonFromImageData = (imageData, options = {}) => {
       : sampleCenter(data, width, height, xCoords, yCoords)
   const fixed = options.fixSquare === false ? image : fixSquare(image)
   return new ImageData(fixed.data, fixed.width, fixed.height)
+}
+
+export const perfectPixelPythonFromImageData = (imageData, options = {}) => {
+  const width = imageData.width
+  const height = imageData.height
+  const useWorker = typeof Worker !== 'undefined' && width * height >= 262144
+  if (!useWorker) return processPerfectPixelPython(imageData, options)
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./usePerfectPixelPythonWorker.js', import.meta.url), { type: 'module' })
+    worker.onmessage = event => {
+      const { width: outputWidth, height: outputHeight, data, error } = event.data
+      worker.terminate()
+      if (error) reject(new Error(error))
+      else resolve(new ImageData(data, outputWidth, outputHeight))
+    }
+    worker.onerror = reason => {
+      worker.terminate()
+      reject(new Error(reason?.message || 'Perfect Pixel 计算失败'))
+    }
+    worker.postMessage({
+      data: imageData.data,
+      width,
+      height,
+      options
+    }, [imageData.data.buffer])
+  })
 }
 
 export const perfectPixelPythonFromDataUrl = async (dataUrl, options = {}) => {
