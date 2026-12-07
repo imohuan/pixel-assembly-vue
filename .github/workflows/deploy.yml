@@ -27,7 +27,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-workspace
       - run: pnpm --filter @hxsg/pixel-assembly-vue build
       - uses: actions/upload-pages-artifact@v3
         with:
