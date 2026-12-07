@@ -145,6 +145,7 @@ const clearSelection = () => editor.clearSelection()
 const invertSelection = () => editor.invertSelection()
 const copySelection = () => editor.copySelected()
 const pasteSelection = () => editor.pasteOrClipboardImage()
+const cancelFloating = () => editor.cancelFloating()
 
 defineExpose({
   undo,
@@ -160,6 +161,7 @@ defineExpose({
   invertSelection,
   copySelection,
   pasteSelection,
+  cancelFloating,
   get hoverColor() { return editor.hoverColor },
   get selectionCount() { return editor.selectionCount }
 })
