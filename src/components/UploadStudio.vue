@@ -139,7 +139,7 @@
                     :options="algorithmOptions"
                   ></kit-select>
                 </div>
-                <p v-if="pixelConfig.algorithm === 'perfect'" class="algorithm-note">
+                <p v-if="pixelConfig.algorithm === 'perfect' || pixelConfig.algorithm === 'perfectPython'" class="algorithm-note">
                   Perfect Pixel 适合已经是像素风格的图片；网格数设为 0 表示自动识别。
                 </p>
               </section>
@@ -472,7 +472,8 @@ const paletteOptions = [
 ]
 const algorithmOptions = [
   { label: '标准像素化', value: 'standard' },
-  { label: 'Perfect Pixel 网格检测', value: 'perfect' }
+  { label: 'Perfect Pixel 网格检测', value: 'perfect' },
+  { label: 'Perfect Pixel Python 对齐版', value: 'perfectPython' }
 ]
 const perfectSampleOptions = [
   { label: '中心采样', value: 'center' },

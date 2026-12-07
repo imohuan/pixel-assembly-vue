@@ -1,5 +1,6 @@
 import { clamp, decodeDataUrl } from './useImageUtils'
 import { perfectPixelFromImageData } from './usePerfectPixel'
+import { perfectPixelPythonFromImageData } from './usePerfectPixelPython'
 
 const MAX_SIDE_LIMIT = 4096
 const ISLAND_TINTS = [
@@ -48,6 +49,14 @@ export const PERFECT_PIXEL_DEFAULTS = Object.freeze({
   perfectFixSquare: true
 })
 
+export const PERFECT_PIXEL_PYTHON_DEFAULTS = Object.freeze({
+  perfectSampleMethod: 'center',
+  perfectGridWidth: 0,
+  perfectGridHeight: 0,
+  perfectRefineIntensity: .25,
+  perfectFixSquare: true
+})
+
 export const SPLIT_DEFAULTS = Object.freeze({
   removeBg: 'auto',
   tolerance: 32,
@@ -64,7 +73,7 @@ const number = (value, fallback = 0) => {
 const clampNumber = (value, min, max, fallback = 0) => clamp(number(value, fallback), min, max)
 
 export const normalizePixelConfig = (config = {}) => ({
-  algorithm: ['standard', 'perfect'].includes(config.algorithm) ? config.algorithm : PIXEL_DEFAULTS.algorithm,
+  algorithm: ['standard', 'perfect', 'perfectPython'].includes(config.algorithm) ? config.algorithm : PIXEL_DEFAULTS.algorithm,
   width: clamp(Math.round(number(config.width, PIXEL_DEFAULTS.width)), 1, 2048),
   height: clamp(Math.round(number(config.height, PIXEL_DEFAULTS.height)), 0, 2048),
   maxSide: clamp(Math.round(number(config.maxSide, PIXEL_DEFAULTS.maxSide)), 1, MAX_SIDE_LIMIT),
@@ -332,6 +341,58 @@ export const convertPixels = async (dataUrl, input = {}) => {
           refineIntensity: config.perfectRefineIntensity,
           fixSquare: config.perfectFixSquare
         })
+      if (config.trim) {
+        const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
+        if (bounds.width !== imageData.width || bounds.height !== imageData.height) imageData = cropImageData(imageData, bounds)
+      }
+      workCanvas.width = imageData.width
+      workCanvas.height = imageData.height
+      workContext.putImageData(imageData, 0, 0)
+      const colors = new Map()
+      let visiblePixels = 0
+      for (let index = 0; index < imageData.data.length; index += 4) {
+        if (imageData.data[index + 3] < 128) continue
+        visiblePixels += 1
+        const hex = colorHex(imageData.data[index], imageData.data[index + 1], imageData.data[index + 2])
+        colors.set(hex, (colors.get(hex) || 0) + 1)
+      }
+      const palette = [...colors.entries()].map(([color, count]) => ({ color, count })).sort((left, right) => right.count - left.count)
+      const previewScale = Math.min(Math.max(1, sourceWidth / imageData.width), Math.max(1, sourceHeight / imageData.height))
+      const exportCanvas = document.createElement('canvas')
+      exportCanvas.width = Math.max(1, Math.round(imageData.width * previewScale))
+      exportCanvas.height = Math.max(1, Math.round(imageData.height * previewScale))
+      const exportContext = exportCanvas.getContext('2d')
+      applySmoothing(exportContext, 'nearest')
+      exportContext.drawImage(workCanvas, 0, 0, exportCanvas.width, exportCanvas.height)
+      return {
+        sourceWidth,
+        sourceHeight,
+        width: imageData.width,
+        height: imageData.height,
+        dataUrl: workCanvas.toDataURL('image/png'),
+        previewUrl: exportCanvas.toDataURL('image/png'),
+        exportWidth: exportCanvas.width,
+        exportHeight: exportCanvas.height,
+        colorCount: colors.size,
+        visiblePixels,
+        palette: palette.slice(0, 256),
+        config
+      }
+    }
+
+    if (config.algorithm === 'perfectPython') {
+      const workCanvas = document.createElement('canvas')
+      workCanvas.width = sourceWidth
+      workCanvas.height = sourceHeight
+      const workContext = workCanvas.getContext('2d', { willReadFrequently: true })
+      workContext.drawImage(source, 0, 0, sourceWidth, sourceHeight)
+      let imageData = perfectPixelPythonFromImageData(workContext.getImageData(0, 0, sourceWidth, sourceHeight), {
+        sampleMethod: config.perfectSampleMethod,
+        gridWidth: config.perfectGridWidth,
+        gridHeight: config.perfectGridHeight,
+        refineIntensity: config.perfectRefineIntensity,
+        fixSquare: config.perfectFixSquare
+      })
       if (config.trim) {
         const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
         if (bounds.width !== imageData.width || bounds.height !== imageData.height) imageData = cropImageData(imageData, bounds)
