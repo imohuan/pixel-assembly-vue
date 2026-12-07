@@ -70,10 +70,10 @@ const render = () => {
     }
     components.push(pixels)
   }
-  let random = Math.max(1, Math.floor(Number(props.seed) || 1)) * 9301
+  let random = Math.max(1, Math.floor(Number(props.seed) || 1)) * 9301 + 49297
   const randomIndex = () => {
-    random = (random * 233280 + 49297) % 2147483647
-    return Math.floor(random / 233280 * components.length)
+    random = random * 16807 % 2147483647
+    return Math.floor(random / 2147483647 * components.length)
   }
   const colors = components.map((_, index) => index)
   for (let index = colors.length - 1; index > 0; index -= 1) {

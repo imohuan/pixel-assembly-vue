@@ -845,10 +845,10 @@ const tintedCanvas = (data, width, height, components, seed = 1, opacity = null)
   const context = canvas.getContext('2d')
   const image = new ImageData(new Uint8ClampedArray(data), width, height)
   const count = Math.max(1, components.length)
-  let random = Math.max(1, Math.floor(Number(seed) || 1)) * 9301
+  let random = Math.max(1, Math.floor(Number(seed) || 1)) * 9301 + 49297
   const nextRandom = () => {
-    random = (random * 233280 + 49297) % 2147483647
-    return Math.floor(random / 233280 * count)
+    random = random * 16807 % 2147483647
+    return Math.floor(random / 2147483647 * count)
   }
   const indices = Array.from({ length: count }, (_, index) => index)
   for (let index = indices.length - 1; index > 0; index -= 1) {
