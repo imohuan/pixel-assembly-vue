@@ -31,6 +31,7 @@ const tints = [
 const render = () => {
   const canvas = canvasRef.value
   if (!canvas || !sourceImage) return
+  console.log('[island-overlay] render', { size: [sourceImage.width, sourceImage.height], seed: props.seed, opacity: props.opacity, visible: props.visible })
   canvas.width = sourceImage.width
   canvas.height = sourceImage.height
   const context = canvas.getContext('2d', { willReadFrequently: true })
