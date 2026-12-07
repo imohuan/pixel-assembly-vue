@@ -111,7 +111,9 @@ export const normalizeSplitConfig = (config = {}) => ({
   tolerance: clamp(Math.round(number(config.tolerance, SPLIT_DEFAULTS.tolerance)), 0, 255),
   connectivity: Number(config.connectivity) === 8 ? 8 : 4,
   splitIslands: config.splitIslands !== false,
-  minArea: clamp(Math.round(number(config.minArea, SPLIT_DEFAULTS.minArea)), 0, 100000)
+  minArea: clamp(Math.round(number(config.minArea, SPLIT_DEFAULTS.minArea)), 0, 100000),
+  seed: clamp(Math.round(number(config.seed, 1)), 1, 999999999),
+  opacity: config.opacity == null ? null : clampNumber(config.opacity, 0, 1, .32)
 })
 
 const applySmoothing = (context, mode) => {
@@ -836,15 +838,30 @@ const componentCanvas = (data, width, component) => {
   return canvas
 }
 
-const tintedCanvas = (data, width, height, components) => {
+const tintedCanvas = (data, width, height, components, seed = 1, opacity = null) => {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d')
   const image = new ImageData(new Uint8ClampedArray(data), width, height)
+  const count = Math.max(1, components.length)
+  let random = Math.max(1, Math.floor(Number(seed) || 1)) * 9301
+  const nextRandom = () => {
+    random = (random * 233280 + 49297) % 2147483647
+    return Math.floor(random / 233280 * count)
+  }
+  const indices = Array.from({ length: count }, (_, index) => index)
+  for (let index = indices.length - 1; index > 0; index -= 1) {
+    const swap = nextRandom()
+    const temp = indices[index]
+    indices[index] = indices[swap]
+    indices[swap] = temp
+  }
+  const mix = opacity == null
+    ? (components.length > 1 ? .32 : .16)
+    : Math.max(0, Math.min(1, Number(opacity)))
   components.forEach((component, index) => {
-    const tint = ISLAND_TINTS[index % ISLAND_TINTS.length]
-    const mix = components.length > 1 ? .32 : .16
+    const tint = ISLAND_TINTS[indices[index] % ISLAND_TINTS.length]
     for (const pixel of component.pixels) {
       const offset = pixel * 4
       if (!image.data[offset + 3]) continue
@@ -889,7 +906,7 @@ export const splitPixels = async (dataUrl, input = {}) => {
     if (config.minArea > 0) components = components.filter(component => component.area >= config.minArea)
     if (!components.length) throw new Error('没有找到可见像素，请降低最小部件面积或关闭背景移除')
 
-    const previewUrl = tintedCanvas(data, width, height, components).toDataURL('image/png')
+    const previewUrl = tintedCanvas(data, width, height, components, config.seed, config.opacity).toDataURL('image/png')
     const parts = components.map((component, index) => {
       const part = componentCanvas(data, width, component)
       return {
