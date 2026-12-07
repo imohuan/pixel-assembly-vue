@@ -1,10 +1,10 @@
-import { perfectPixelPythonFromImageData } from './usePerfectPixelPython'
+import { processPerfectPixelPython } from './usePerfectPixelPython'
 
 self.onmessage = event => {
   const { data, width, height, options } = event.data
   try {
-    const imageData = new ImageData(data, width, height)
-    const result = perfectPixelPythonFromImageData(imageData, options)
+    const imageData = { data, width, height }
+    const result = processPerfectPixelPython(imageData, options)
     self.postMessage({
       width: result.width,
       height: result.height,

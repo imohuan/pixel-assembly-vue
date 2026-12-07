@@ -154,10 +154,132 @@ const fft1d = input => {
   return output
 }
 
+const fft1dRadix2 = input => {
+  const size = input.length >> 1
+  if (size <= 1 || (size & (size - 1))) return fft1d(input)
+  const output = Float64Array.from(input)
+  const indices = new Uint32Array(size)
+  for (let index = 0; index < size; index += 1) {
+    let reversed = 0
+    for (let bit = 1; bit < size; bit <<= 1) {
+      reversed <<= 1
+      if (index & bit) reversed |= 1
+    }
+    indices[index] = reversed
+  }
+  for (let index = 0; index < size; index += 1) {
+    const target = indices[index]
+    if (target <= index) continue
+    const sourceIndex = target * 2
+    const targetIndex = index * 2
+    const real = output[sourceIndex]
+    const imaginary = output[sourceIndex + 1]
+    output[sourceIndex] = output[targetIndex]
+    output[sourceIndex + 1] = output[targetIndex + 1]
+    output[targetIndex] = real
+    output[targetIndex + 1] = imaginary
+  }
+  for (let length = 2; length <= size; length <<= 1) {
+    const half = length >> 1
+    const angle = -Math.PI / half
+    const cosine = Math.cos(angle)
+    const sine = Math.sin(angle)
+    for (let start = 0; start < size; start += length) {
+      let weightReal = 1
+      let weightImaginary = 0
+      for (let offset = 0; offset < half; offset += 1) {
+        const leftIndex = (start + offset) * 2
+        const rightIndex = (start + offset + half) * 2
+        const rightReal = output[rightIndex] * weightReal - output[rightIndex + 1] * weightImaginary
+        const rightImaginary = output[rightIndex] * weightImaginary + output[rightIndex + 1] * weightReal
+        const leftReal = output[leftIndex]
+        const leftImaginary = output[leftIndex + 1]
+        output[leftIndex] = leftReal + rightReal
+        output[leftIndex + 1] = leftImaginary + rightImaginary
+        output[rightIndex] = leftReal - rightReal
+        output[rightIndex + 1] = leftImaginary - rightImaginary
+        const nextWeightReal = weightReal * cosine - weightImaginary * sine
+        weightImaginary = weightReal * sine + weightImaginary * cosine
+        weightReal = nextWeightReal
+      }
+    }
+  }
+  return output
+}
+
+const nextPowerOfTwo = value => {
+  let result = 1
+  while (result < value) result <<= 1
+  return result
+}
+
+const fft1dBluestein = input => {
+  const size = input.length >> 1
+  const paddedSize = nextPowerOfTwo(size * 2 - 1)
+  const chirp = new Float64Array(size * 2)
+  for (let index = 0; index < size; index += 1) {
+    const angle = Math.PI * (index * index % (size * 2)) / size
+    const cosine = Math.cos(angle)
+    const sine = Math.sin(angle)
+    chirp[index * 2] = input[index * 2] * cosine - input[index * 2 + 1] * sine
+    chirp[index * 2 + 1] = input[index * 2] * sine + input[index * 2 + 1] * cosine
+  }
+  const kernel = new Float64Array(paddedSize * 2)
+  for (let index = 0; index < size; index += 1) {
+    const sourceIndex = index <= size - index ? index : size - index
+    const angle = Math.PI * (sourceIndex * sourceIndex % (size * 2)) / size
+    kernel[index * 2] = Math.cos(angle)
+    kernel[index * 2 + 1] = -Math.sin(angle)
+    if (index) {
+      kernel[(paddedSize - index) * 2] = kernel[index * 2]
+      kernel[(paddedSize - index) * 2 + 1] = kernel[index * 2 + 1]
+    }
+  }
+  const chirpPadded = new Float64Array(paddedSize * 2)
+  chirpPadded.set(chirp)
+  const transformedSignal = fft1dRadix2(chirpPadded)
+  const transformedKernel = fft1dRadix2(kernel)
+  const product = new Float64Array(paddedSize * 2)
+  for (let index = 0; index < paddedSize; index += 1) {
+    const left = index * 2
+    const right = left + 1
+    product[left] = transformedSignal[left] * transformedKernel[left] - transformedSignal[right] * transformedKernel[right]
+    product[right] = transformedSignal[left] * transformedKernel[right] + transformedSignal[right] * transformedKernel[left]
+  }
+  const conjugateProduct = new Float64Array(paddedSize * 2)
+  for (let index = 0; index < paddedSize; index += 1) {
+    conjugateProduct[index * 2] = product[index * 2]
+    conjugateProduct[index * 2 + 1] = -product[index * 2 + 1]
+  }
+  const inverseTransform = fft1dRadix2(conjugateProduct)
+  const convolution = new Float64Array(paddedSize * 2)
+  for (let index = 0; index < paddedSize; index += 1) {
+    const left = index * 2
+    const right = left + 1
+    convolution[left] = inverseTransform[left] / paddedSize
+    convolution[right] = -inverseTransform[right] / paddedSize
+  }
+  const output = new Float64Array(size * 2)
+  for (let index = 0; index < size; index += 1) {
+    const angle = Math.PI * (index * index % (size * 2)) / size
+    const cosine = Math.cos(angle)
+    const sine = Math.sin(angle)
+    output[index * 2] = convolution[index * 2] * cosine - convolution[index * 2 + 1] * sine
+    output[index * 2 + 1] = convolution[index * 2] * sine + convolution[index * 2 + 1] * cosine
+  }
+  return output
+}
+
+const fft1dAny = input => {
+  const size = input.length >> 1
+  if (size <= 1 || (size & (size - 1)) === 0) return fft1dRadix2(input)
+  return fft1dBluestein(input)
+}
+
 const fft2 = (input, width, height) => {
   const rowTransformed = new Float64Array(width * height * 2)
   for (let y = 0; y < height; y += 1) {
-    rowTransformed.set(fft1d(input.slice(y * width, y * width + width)), y * width * 2)
+    rowTransformed.set(fft1dAny(input.slice(y * width, y * width + width)), y * width * 2)
   }
   const columnInput = new Float64Array(width * height)
   for (let y = 0; y < height; y += 1) {
@@ -165,7 +287,7 @@ const fft2 = (input, width, height) => {
   }
   const output = new Float64Array(width * height)
   for (let x = 0; x < width; x += 1) {
-    const transformed = fft1d(columnInput.slice(x * height, x * height + height))
+    const transformed = fft1dAny(columnInput.slice(x * height, x * height + height))
     for (let y = 0; y < height; y += 1) {
       const real = transformed[y * 2]
       const imag = transformed[y * 2 + 1]
@@ -196,8 +318,12 @@ const smooth1d = (values, kernelSize = 17) => {
 }
 
 const detectFftPeak = (values, peakWidth = 6) => {
-  const min = Math.min(...values)
-  const max = Math.max(...values)
+  let min = Number.POSITIVE_INFINITY
+  let max = Number.NEGATIVE_INFINITY
+  for (const value of values) {
+    if (value < min) min = value
+    if (value > max) max = value
+  }
   if (max - min < 1e-8) return null
   const normalized = values.map(value => (value - min) / (max - min))
   const smoothed = smooth1d(normalized)
@@ -212,7 +338,7 @@ const detectFftPeak = (values, peakWidth = 6) => {
         break
       }
     }
-    if (!isPeak || smoothed[index] < Math.max(...smoothed) * .35) continue
+    if (!isPeak || smoothed[index] < max * .35) continue
     let climb = 0
     for (let scan = index; scan > 0; scan -= 1) {
       if (smoothed[scan] > smoothed[scan - 1]) climb = Math.abs(smoothed[index] - smoothed[scan - 1])
@@ -259,7 +385,7 @@ const estimateFft = (data, width, height) => {
 const computeFftMagnitude = (input, width, height) => {
   const rowTransformed = new Float64Array(width * height * 2)
   for (let y = 0; y < height; y += 1) {
-    rowTransformed.set(fft1d(input.slice(y * width, y * width + width)), y * width * 2)
+    rowTransformed.set(fft1dAny(input.slice(y * width, y * width + width)), y * width * 2)
   }
   const columnInput = new Float64Array(width * height * 2)
   for (let y = 0; y < height; y += 1) {
@@ -275,7 +401,7 @@ const computeFftMagnitude = (input, width, height) => {
       column[y * 2] = columnInput[(y * width + x) * 2]
       column[y * 2 + 1] = columnInput[(y * width + x) * 2 + 1]
     }
-    const transformed = fft1d(column)
+    const transformed = fft1dAny(column)
     for (let y = 0; y < height; y += 1) rawMagnitude[y * width + x] = Math.hypot(transformed[y * 2], transformed[y * 2 + 1])
   }
   const magnitude = new Float64Array(width * height)
@@ -290,8 +416,12 @@ const computeFftMagnitude = (input, width, height) => {
 }
 
 const normalizeArray = values => {
-  const minimum = Math.min(...values)
-  const maximum = Math.max(...values)
+  let minimum = Number.POSITIVE_INFINITY
+  let maximum = Number.NEGATIVE_INFINITY
+  for (const value of values) {
+    if (value < minimum) minimum = value
+    if (value > maximum) maximum = value
+  }
   if (maximum - minimum < 1e-8) return values.map(() => 0)
   return values.map(value => (value - minimum) / (maximum - minimum))
 }
@@ -535,7 +665,7 @@ const fixSquare = image => {
   return { width: image.width + 1, height: image.height, data: output }
 }
 
-const processPerfectPixelPython = (imageData, options = {}) => {
+export const processPerfectPixelPython = (imageData, options = {}) => {
   const width = imageData.width
   const height = imageData.height
   const data = imageData.data

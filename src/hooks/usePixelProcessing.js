@@ -386,7 +386,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
       workCanvas.height = sourceHeight
       const workContext = workCanvas.getContext('2d', { willReadFrequently: true })
       workContext.drawImage(source, 0, 0, sourceWidth, sourceHeight)
-      let imageData = perfectPixelPythonFromImageData(workContext.getImageData(0, 0, sourceWidth, sourceHeight), {
+      let imageData = await perfectPixelPythonFromImageData(workContext.getImageData(0, 0, sourceWidth, sourceHeight), {
         sampleMethod: config.perfectSampleMethod,
         gridWidth: config.perfectGridWidth,
         gridHeight: config.perfectGridHeight,
