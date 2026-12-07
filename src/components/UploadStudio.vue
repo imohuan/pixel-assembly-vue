@@ -314,7 +314,7 @@
               </section>
               <section class="config-group">
                 <div class="group-title">孤岛分色</div>
-                <div class="island-actions">
+                <div class="island-actions is-highlight">
                   <button type="button" class="ghost-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
                     <span class="material-symbols-outlined">casino</span>
                   </button>
@@ -801,6 +801,9 @@ watch(pixelConfig, schedulePixels, { deep: true })
 watch([splitConfig, islandSeed, islandOpacity], () => {
   if (step.value === 3) scheduleSplit()
 }, { deep: true })
+watch(islandOverlayVisible, async visible => {
+  if (visible && step.value === 2) await nextTick()
+})
 watch(splitResult, () => {
   loadPreviewImage()
   drawPreview()
@@ -1245,6 +1248,7 @@ onBeforeUnmount(() => {
 .clean-stage{position:relative;height:100%;min-height:0;display:flex}
 .clean-island-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;image-rendering:pixelated}
 .island-actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.island-actions.is-highlight{padding:8px;border-radius:6px;background:rgba(201,247,90,.12);border:1px solid rgba(201,247,90,.4)}
 .hover-color-panel{
   position:absolute;right:10px;top:10px;z-index:8;
   display:flex;align-items:center;gap:7px;
