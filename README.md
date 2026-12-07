@@ -2,25 +2,25 @@
 
 浏览器端的像素化与部件拆分工具，支持图片像素化、手动清理和孤岛分割。
 
-![主界面](docs/images/overview.png)
+![主界面](docs/images/main.png)
 
 ## 页面预览
 
 ### 像素化
 
-![像素化](docs/images/pixelize.png)
+![像素化](docs/images/pixelize-step.png)
 
 ### 手动清理
 
-![手动清理](docs/images/cleanup.png)
+![手动清理](docs/images/cleanup-step.png)
 
 ### 部件分割
 
-![部件分割](docs/images/split.png)
+![部件分割](docs/images/split-step.png)
 
 ### 画布编辑
 
-![画布编辑](docs/images/canvas.png)
+![画布编辑](docs/images/canvas-editor.png)
 
 ## 功能
 
