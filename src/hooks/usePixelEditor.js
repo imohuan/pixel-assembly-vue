@@ -114,10 +114,12 @@ export const usePixelEditor=(options={})=>{
     const dark=(red+green+blue)/3<128
     const key=`${state.canvas.transparent}:${dark}`
     if(!checkerPattern || checkerPattern.key !== key){
-      const tile=document.createElement('canvas');tile.width=16;tile.height=16
+      const size=dark?18:16
+      const half=size/2
+      const tile=document.createElement('canvas');tile.width=size;tile.height=size
       const context=tile.getContext('2d')
-      context.fillStyle=state.canvas.transparent?(dark?'#3c4046':'#e4e1db'):background;context.fillRect(0,0,16,16)
-      context.fillStyle=state.canvas.transparent?(dark?'#1c1f23':'#f8f6f1'):background;context.fillRect(0,0,8,8);context.fillRect(8,8,8,8)
+      context.fillStyle=state.canvas.transparent?(dark?'#0a0b0e':'#e4e1db'):background;context.fillRect(0,0,size,size)
+      context.fillStyle=state.canvas.transparent?(dark?'#13161b':'#f8f6f1'):background;context.fillRect(0,0,half,half);context.fillRect(half,half,half,half)
       checkerPattern=target.createPattern(tile,'repeat')
       checkerPattern.key=key
     }

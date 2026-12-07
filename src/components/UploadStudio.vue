@@ -259,7 +259,7 @@
                 <div class="clean-head">
                   <div>
                     <b>{{ modeBadgeText }}</b>
-                    <span>{{ cleanDirty ? '已修改' : '未修改' }}</span>
+                    <span :class="{ 'is-notice': cleanNotice }">{{ cleanNotice || (cleanDirty ? '已修改' : '未修改') }}</span>
                   </div>
                   <span class="clean-count">{{ pixelResult?.width || 0 }} × {{ pixelResult?.height || 0 }}</span>
                 </div>
@@ -320,20 +320,22 @@
                     <span>按 ~ 返回编辑</span>
                   </div>
                   <div class="island-panel-actions">
-                    <button type="button" class="primary-btn" @click="applyIsland">应用</button>
+                    <button type="button" class="primary-btn" :disabled="islandBusy" @click="applyIsland">{{ islandBusy ? '处理中…' : '应用' }}</button>
                     <button type="button" class="ghost-btn" @click="discardIsland">放弃</button>
                   </div>
                 </div>
                 <section class="config-group island-section">
                   <div class="group-title">孤岛分色</div>
-                  <div class="island-actions">
-                    <button type="button" class="ghost-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
-                      <span class="material-symbols-outlined">casino</span>
-                    </button>
-                    <div class="cfg-field is-wide stacked">
-                      <span>叠加透明度 <i>{{ Math.round(islandOpacity * 100) }}%</i></span>
-                      <kit-slider :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+                  <div class="island-color-row">
+                    <div class="island-color-head">
+                      <span>叠加透明度</span>
+                      <i>{{ Math.round(islandOpacity * 100) }}%</i>
                     </div>
+                    <kit-slider class="island-opacity-slider" :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+                    <button type="button" class="island-refresh-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
+                      <span class="material-symbols-outlined">refresh</span>
+                      <span>刷新颜色</span>
+                    </button>
                   </div>
                 </section>
 
@@ -354,7 +356,8 @@
                     <kit-slider :model-value="islandSplit.bgOpacity" min="0" max="1" step=".01" @update:model-value="islandSplit.bgOpacity = $event"></kit-slider>
                   </div>
                   <p v-if="islandSplit.removeBg !== 'none'" class="island-note">100% 保留背景，0% 完全透明删除</p>
-                  <button type="button" class="primary-btn" @click="applyIslandCleanup">执行背景剔除</button>
+                  <button type="button" class="primary-btn" :disabled="islandBusy" @click="applyIslandCleanup">{{ islandBusy ? '处理中…' : '执行背景剔除' }}</button>
+                  <p v-if="islandNotice" class="island-success">{{ islandNotice }}</p>
                 </section>
 
                 <section class="config-group island-section">
@@ -516,6 +519,9 @@ const emit = defineEmits(['close', 'assets'])
 const step = ref(1)
 const islandSeed = ref(1)
 const islandOpacity = ref(1)
+const islandNotice = ref('')
+const cleanNotice = ref('')
+const islandBusy = ref(false)
 const cleanupMode = ref('edit')
 const islandSplit = reactive({ ...SPLIT_DEFAULTS, bgOpacity: 1 })
 const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
@@ -888,19 +894,26 @@ const updateIslandGrid = patch => Object.assign(islandGrid, patch)
 const applyIslandCleanup = async () => {
   const source = paintRef.value?.getDataUrl() || cleanSource.value
   if (!source) return
+  islandBusy.value = true
   try {
     const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1 })
     await paintRef.value?.replaceSource(result.dataUrl)
     await nextTick()
     scheduleIslandPreview()
+    islandNotice.value = '背景已处理，点击右上角“应用”保存'
   } catch (reason) {
     error.value = reason?.message || '背景剔除失败'
+  } finally {
+    islandBusy.value = false
   }
 }
 const applyIsland = () => {
   const dataUrl = paintRef.value?.getDataUrl()
   if (!dataUrl) return
   cleanBaseUrl.value = dataUrl
+  islandNotice.value = ''
+  cleanNotice.value = '已应用到画布'
+  window.setTimeout(() => { cleanNotice.value = '' }, 2200)
   cleanupMode.value = 'edit'
 }
 const discardIsland = () => {
@@ -1328,6 +1341,13 @@ onBeforeUnmount(() => {
 .clean-mode-switch button.active{background:#fff;color:var(--primary,#15171a);box-shadow:0 1px 3px rgba(40,36,26,.12)}
 .clean-mode-switch button.active kbd{background:rgba(201,247,90,.35);color:#58691f}
 .island-actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.island-color-row{display:flex;flex-direction:column;gap:5px}
+.island-color-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:10px;color:#5f635f}
+.island-color-head i{font:9px var(--font-mono);font-style:normal;color:#6d716d}
+.island-opacity-slider{width:100%;display:block}
+.island-refresh-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:29px;padding:0 8px;border-radius:6px;border:1px solid #b7d36a;background:#fbfdf4;color:#4f641d;font-size:9px;font-weight:600}
+.island-refresh-btn:hover{background:#eef6d8}
+.island-refresh-btn .material-symbols-outlined{font-size:14px}
 .island-config-panel{margin-top:8px;padding:8px;border:1px solid #b7d36a;border-radius:8px;background:#f5f9ea;box-shadow:0 0 0 1px rgba(183,211,106,.18) inset}
 .island-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #dfe9c6;margin-bottom:4px}
 .island-panel-copy{display:flex;flex-direction:column;gap:1px}
@@ -1339,6 +1359,8 @@ onBeforeUnmount(() => {
 .island-section + .island-section{border-top:1px dashed #dfe9c6}
 .island-section .group-title{color:#4f641d;font-weight:600}
 .island-note{margin:1px 0 6px;font-size:8px;color:#8a956d;line-height:1.4}
+.island-success{margin:6px 0 0;padding:4px 6px;border-radius:4px;background:#e7f3c8;color:#4a6018;font-size:8px;line-height:1.4}
+.clean-head .is-notice{color:#5e7a1f;font-weight:600}
 .hover-color-panel{
   position:absolute;right:10px;top:10px;z-index:8;
   display:flex;align-items:center;gap:7px;
