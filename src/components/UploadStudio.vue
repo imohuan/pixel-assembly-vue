@@ -307,6 +307,9 @@
                 <div class="group-title">画布设置</div>
                 <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
               </section>
+              <section class="config-group">
+                <CleanupExport :width="pixelResult?.width || 0" :height="pixelResult?.height || 0" @download="downloadCleanImage" />
+              </section>
             </template>
 
             <template v-else>
@@ -425,7 +428,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import CanvasStageLite from './CanvasStageLite.vue'
 import CanvasSettings from './CanvasSettings.vue'
-import { clamp } from '../hooks/useImageUtils'
+import CleanupExport from './CleanupExport.vue'
+import { clamp, decodeDataUrl } from '../hooks/useImageUtils'
 import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
 
 const props = defineProps({ images: { type: Array, required: true } })
@@ -762,6 +766,43 @@ const resetClean = () => {
 }
 const updateCleanCanvas = patch => Object.assign(cleanCanvas, patch)
 const updateCleanGrid = patch => Object.assign(cleanGrid, patch)
+const downloadCleanImage = async ({ width, height }) => {
+  const sourceWidth = Number(pixelResult.value?.width) || 0
+  const sourceHeight = Number(pixelResult.value?.height) || 0
+  if (!sourceWidth || !sourceHeight || !width || !height) return
+  const dataUrl = paintRef.value?.getDataUrl() || cleanSource.value
+  if (!dataUrl) return
+  const baseName = (props.images[0]?.name || 'pixel').replace(/\.[^.]+$/, '')
+  const sameSize = width === sourceWidth && height === sourceHeight
+  const fileName = sameSize
+    ? `${baseName}-pixel.png`
+    : `${baseName}-pixel-${width}x${height}.png`
+  if (sameSize) {
+    const link = document.createElement('a')
+    link.href = dataUrl
+    link.download = fileName
+    link.click()
+    link.remove()
+    return
+  }
+  const source = await decodeDataUrl(dataUrl)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  context.imageSmoothingEnabled = false
+  context.clearRect(0, 0, width, height)
+  context.drawImage(source, 0, 0, width, height)
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+  if (!blob) return
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 const goStep = async nextStep => {
   if (nextStep === 1) {

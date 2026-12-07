@@ -138,6 +138,7 @@ const exportDataUrl = () => {
   editor.exitEdit()
   return editor.objects[0]?.dataUrl || ''
 }
+const getDataUrl = () => editor.objects[0]?.dataUrl || ''
 const deleteSelection = () => editor.deleteSelectionPixels()
 const fillSelection = () => editor.fillSelection(props.brushColor)
 const clearSelection = () => editor.clearSelection()
@@ -150,6 +151,7 @@ defineExpose({
   fitView,
   focusWorldRect,
   exportDataUrl,
+  getDataUrl,
   deleteSelection,
   fillSelection,
   clearSelection,
