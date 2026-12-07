@@ -1349,8 +1349,8 @@ onBeforeUnmount(() => {
 .island-color-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;font-size:10px;color:#5f635f}
 .island-color-head i{font:9px var(--font-mono);font-style:normal;color:#6d716d}
 .island-opacity-slider{width:100%;display:block}
-.island-refresh-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:29px;padding:0 8px;border-radius:6px;border:1px solid #b7d36a;background:#fbfdf4;color:#4f641d;font-size:9px;font-weight:600}
-.island-refresh-btn:hover{background:#eef6d8}
+.island-refresh-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;height:29px;padding:0 8px;border-radius:6px;border:1px solid #ddd7cb;background:#fff;color:#6d716d;font-size:9px;font-weight:500}
+.island-refresh-btn:hover{background:#f0ece2;color:#15171a}
 .island-refresh-btn .material-symbols-outlined{font-size:14px}
 .island-config-panel{margin-top:8px;padding:8px;border:1px solid #b7d36a;border-radius:8px;background:#f5f9ea;box-shadow:0 0 0 1px rgba(183,211,106,.18) inset}
 .island-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #dfe9c6;margin-bottom:4px}
