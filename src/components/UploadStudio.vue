@@ -1059,10 +1059,19 @@ const confirm = async () => {
 }
 
 const handleStudioKey = event => {
+  console.log('[pixel-assembly][key]', {
+    step: step.value,
+    key: event.key,
+    code: event.code,
+    active: document.activeElement?.tagName || '',
+    overlay: islandOverlayVisible.value,
+    handled: false
+  })
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
   if (event.code === 'Backquote' && step.value === 2) {
     event.preventDefault()
     islandOverlayVisible.value = !islandOverlayVisible.value
+    console.log('[pixel-assembly][key] overlay toggled', islandOverlayVisible.value)
     return
   }
   if (event.key === 'Escape' && paintRef.value?.confirmFloating()) {
