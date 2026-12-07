@@ -135,7 +135,7 @@ const handleKeydown = event => {
   if (editor.isTyping()) return
   if (event.key === 'Escape') {
     if (uploadOpen.value) return
-    else if (editor.floating) editor.cancelFloating()
+    else if (editor.floating) editor.confirmFloating()
     else if (editor.editing != null && editor.hasSelection) editor.clearSelection()
     else if (editor.editing != null) editor.exitEdit()
     else if (editor.focusMode) editor.setFocusMode(false)

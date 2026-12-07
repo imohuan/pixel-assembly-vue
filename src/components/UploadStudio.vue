@@ -1023,7 +1023,7 @@ const confirm = async () => {
 
 const handleStudioKey = event => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
-  if (event.key === 'Escape' && paintRef.value?.cancelFloating()) {
+  if (event.key === 'Escape' && paintRef.value?.confirmFloating()) {
     event.preventDefault()
     return
   }

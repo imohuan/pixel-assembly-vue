@@ -677,6 +677,7 @@ export const usePixelEditor=(options={})=>{
     render();refreshPalette()
     return true
   }
+  const confirmFloating=()=>state.floating?flattenFloating():false
   const pastePixelSelection=()=>{
     if(state.editing==null||!pixelClipboard)return false
     const object=selectionObject()
@@ -1036,6 +1037,7 @@ export const usePixelEditor=(options={})=>{
     copySelected,
     pasteOrClipboardImage,
     cancelFloating,
+    confirmFloating,
     focusSelected,
     setFocusMode,
     toggleFrameVisible,
