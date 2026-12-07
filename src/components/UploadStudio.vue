@@ -68,14 +68,15 @@
               :brush-color="cleanBrush.color"
               :mode="cleanBrush.mode"
               :wand-tolerance="cleanBrush.tolerance"
-              :canvas-settings="cleanCanvas"
-              :grid-settings="cleanGrid"
+              :canvas-settings="cleanupMode === 'island' ? islandCanvas : cleanCanvas"
+              :grid-settings="cleanupMode === 'island' ? islandGrid : cleanGrid"
               @update:brush-size="cleanBrush.size = $event"
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
               @history="Object.assign(cleanHistory, $event)"
             />
+            <div v-if="cleanupMode === 'island'" class="island-mode-backdrop"></div>
             <IslandOverlay
-              v-if="islandOverlayVisible && islandSource"
+              v-if="cleanupMode === 'island' && islandSource"
               class="clean-island-overlay"
               :src="islandSource"
               :seed="islandSeed"
@@ -312,7 +313,7 @@
                   <button type="button" title="适应窗口（R）" @click="paintRef?.fitView()"><span>适应</span></button>
                 </div>
               </section>
-              <section class="config-group">
+              <section v-if="cleanupMode === 'island'" class="config-group island-panel">
                 <div class="group-title">孤岛分色</div>
                 <div class="island-actions is-highlight">
                   <button type="button" class="ghost-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
@@ -325,7 +326,7 @@
                 </div>
               </section>
 
-              <section class="config-group">
+              <section v-if="cleanupMode === 'island'" class="config-group">
                 <div class="group-title">背景剔除</div>
                 <div class="segmented segmented--four">
                   <button type="button" :class="{ active: splitConfig.removeBg === 'auto' }" @click="splitConfig.removeBg = 'auto'">自动</button>
@@ -337,9 +338,10 @@
                   <span>容差 <i>{{ splitConfig.tolerance }}</i></span>
                   <kit-slider :model-value="splitConfig.tolerance" min="0" max="255" step="1" @update:model-value="splitConfig.tolerance = $event"></kit-slider>
                 </div>
+                <button type="button" class="primary-btn" @click="applyIslandCleanup">执行背景剔除</button>
               </section>
 
-              <section class="config-group">
+              <section v-if="cleanupMode === 'island'" class="config-group">
                 <div class="group-title">连接与过滤</div>
                 <div class="segmented segmented--two">
                   <button type="button" :class="{ active: splitConfig.connectivity === 4 }" @click="splitConfig.connectivity = 4">4 邻接</button>
@@ -349,13 +351,17 @@
                   <span>过滤零散像素 <i>{{ splitConfig.minArea }}</i></span>
                   <kit-slider :model-value="splitConfig.minArea" min="0" max="50" step="1" @update:model-value="splitConfig.minArea = $event"></kit-slider>
                 </div>
+                <div class="island-actions">
+                  <button type="button" class="primary-btn" @click="applyIsland">应用</button>
+                  <button type="button" class="ghost-btn" @click="discardIsland">放弃</button>
+                </div>
               </section>
 
-              <section class="config-group">
+              <section v-else class="config-group">
                 <div class="group-title">画布设置</div>
                 <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
               </section>
-              <section class="config-group">
+              <section v-if="cleanupMode === 'edit'" class="config-group">
                 <CleanupExport :width="pixelResult?.width || 0" :height="pixelResult?.height || 0" :source="cleanExportSource" @download="downloadCleanImage" />
               </section>
             </template>
@@ -493,7 +499,7 @@ const emit = defineEmits(['close', 'assets'])
 const step = ref(1)
 const islandSeed = ref(1)
 const islandOpacity = ref(1)
-const islandOverlayVisible = ref(false)
+const cleanupMode = ref('edit')
 const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
 const pixelResult = ref(null)
@@ -518,6 +524,8 @@ const cleanKey = ref(0)
 const cleanBrush = reactive({ size: 3, color: '#ffffff', mode: 'paint', tolerance: 32 })
 const cleanCanvas = reactive({ background: '#000000', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
 const cleanGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
+const islandCanvas = reactive({ background: '#000000', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
+const islandGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
 const cleanHistory = reactive({ canUndo: false, canRedo: false })
 const partFrame = reactive({ width: 2, color: '#c9f75a' })
 const downsampleOptions = [
@@ -801,9 +809,6 @@ watch(pixelConfig, schedulePixels, { deep: true })
 watch([splitConfig, islandSeed, islandOpacity], () => {
   if (step.value === 3) scheduleSplit()
 }, { deep: true })
-watch(islandOverlayVisible, async visible => {
-  if (visible && step.value === 2) await nextTick()
-})
 watch(splitResult, () => {
   loadPreviewImage()
   drawPreview()
@@ -833,6 +838,28 @@ const resetClean = () => {
 }
 const updateCleanCanvas = patch => Object.assign(cleanCanvas, patch)
 const updateCleanGrid = patch => Object.assign(cleanGrid, patch)
+const updateIslandCanvas = patch => Object.assign(islandCanvas, patch)
+const updateIslandGrid = patch => Object.assign(islandGrid, patch)
+const applyIslandCleanup = async () => {
+  const source = paintRef.value?.getDataUrl() || cleanSource.value
+  if (!source) return
+  try {
+    const result = await splitPixels(source, { ...splitConfig, splitIslands: false, seed: islandSeed.value, opacity: islandOpacity.value })
+    await paintRef.value?.replaceSource(result.dataUrl)
+  } catch (reason) {
+    error.value = reason?.message || '背景剔除失败'
+  }
+}
+const applyIsland = () => {
+  const dataUrl = paintRef.value?.getDataUrl()
+  if (!dataUrl) return
+  cleanBaseUrl.value = dataUrl
+  cleanupMode.value = 'edit'
+}
+const discardIsland = () => {
+  paintRef.value?.reset()
+  cleanupMode.value = 'edit'
+}
 const downloadCleanImage = async ({ width, height }) => {
   const sourceWidth = Number(pixelResult.value?.width) || 0
   const sourceHeight = Number(pixelResult.value?.height) || 0
@@ -1091,7 +1118,7 @@ const handleStudioKey = event => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
   if (event.code === 'Backquote' && step.value === 2) {
     event.preventDefault()
-    islandOverlayVisible.value = !islandOverlayVisible.value
+    cleanupMode.value = cleanupMode.value === 'island' ? 'edit' : 'island'
     return
   }
   if (event.key === 'Escape' && paintRef.value?.confirmFloating()) {
@@ -1249,6 +1276,8 @@ onBeforeUnmount(() => {
 .clean-island-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;image-rendering:pixelated}
 .island-actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .island-actions.is-highlight{padding:8px;border-radius:6px;background:rgba(201,247,90,.12);border:1px solid rgba(201,247,90,.4)}
+.island-panel{background:rgba(201,247,90,.08);border-radius:6px;padding:8px}
+.island-mode-backdrop{position:absolute;inset:0;z-index:2;pointer-events:none;background:rgba(8,10,14,.72)}
 .hover-color-panel{
   position:absolute;right:10px;top:10px;z-index:8;
   display:flex;align-items:center;gap:7px;

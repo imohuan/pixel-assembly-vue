@@ -74,7 +74,11 @@ const focusSelected = () => editor.focusSelected()
 
 const loadSource = async () => {
   const token = ++loadToken
-  if (!props.src || !stageRef.value) return
+  return loadSourceFromUrl(props.src, token)
+}
+
+const loadSourceFromUrl = async (source, token) => {
+  if (!source || !stageRef.value) return
   editor.state.objects.splice(0)
   editor.state.selectedIds.splice(0)
   editor.state.selected = null
@@ -83,7 +87,7 @@ const loadSource = async () => {
   editor.state.future.splice(0)
   editor.clearSelection()
   try {
-    const bitmap = await decodeDataUrl(props.src)
+    const bitmap = await decodeDataUrl(source)
     if (token !== loadToken || !stageRef.value) return
     const canvas = document.createElement('canvas')
     canvas.width = bitmap.width
@@ -116,6 +120,7 @@ watch(() => props.mode, value => editor.setBrushMode(value), { immediate: true }
 watch(() => props.wandTolerance, value => editor.applyWandTolerance(value))
 watch(() => props.canvasSettings, value => value && editor.updateCanvas(value), { deep: true, immediate: true })
 watch(() => props.gridSettings, value => value && editor.updateGridSettings(value), { deep: true, immediate: true })
+watch(() => props.canvasSettings, () => editor.render(false), { deep: true })
 watch(() => [editor.canUndo, editor.canRedo], emitHistory)
 watch(() => editor.editing, () => emitHistory())
 
@@ -135,6 +140,7 @@ onBeforeUnmount(() => {
 const undo = () => editor.undo()
 const redo = () => editor.redo()
 const reset = () => loadSource()
+const replaceSource = value => loadSourceFromUrl(value, ++loadToken)
 const exportDataUrl = () => {
   editor.exitEdit()
   return editor.objects[0]?.dataUrl || ''
@@ -153,6 +159,7 @@ defineExpose({
   undo,
   redo,
   reset,
+  replaceSource,
   fitView,
   focusSelected,
   focusWorldRect,
