@@ -248,13 +248,6 @@
                 </div>
               </section>
 
-              <section class="config-group">
-                <div class="group-title">输出</div>
-                <div class="field-grid">
-                  <label class="cfg-field"><span>导出倍数</span><input v-model.number="pixelConfig.previewScale" type="number" min="1" max="16"></label>
-                  <label class="cfg-field"><span>文件名后缀</span><input v-model="pixelConfig.suffix" type="text" maxlength="24"></label>
-                </div>
-              </section>
             </template>
 
             <template v-else-if="step === 2">
@@ -956,7 +949,7 @@ const confirm = async () => {
         assets.push({
           id: Date.now() + assets.length + index,
           name: split.parts.length === 1
-            ? `${baseName}${pixelConfig.suffix}`
+            ? baseName
             : `${baseName} · 部件 ${String(index + 1).padStart(2, '0')}`,
           dataUrl: part.dataUrl,
           width: part.width,

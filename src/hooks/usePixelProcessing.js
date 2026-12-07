@@ -37,8 +37,7 @@ export const PIXEL_DEFAULTS = Object.freeze({
   trimPadding: false,
   keepAlphaColor: true,
   dither: false,
-  previewScale: 4,
-  suffix: '-pixel'
+  previewScale: 4
 })
 
 export const PERFECT_PIXEL_DEFAULTS = Object.freeze({
@@ -99,7 +98,6 @@ export const normalizePixelConfig = (config = {}) => ({
   keepAlphaColor: config.keepAlphaColor !== false,
   dither: config.dither === true,
   previewScale: clamp(Math.round(number(config.previewScale, PIXEL_DEFAULTS.previewScale)), 1, 16),
-  suffix: String(config.suffix ?? PIXEL_DEFAULTS.suffix).trim() || PIXEL_DEFAULTS.suffix,
   perfectSampleMethod: ['center', 'median', 'majority'].includes(config.perfectSampleMethod) ? config.perfectSampleMethod : 'center',
   perfectOutputWidth: clamp(Math.round(number(config.perfectOutputWidth, 0)), 0, 4096),
   perfectGridWidth: clamp(Math.round(number(config.perfectGridWidth, 0)), 0, 4096),
