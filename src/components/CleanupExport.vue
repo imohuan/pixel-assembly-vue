@@ -8,6 +8,7 @@
     <button type="button" class="download-original" :disabled="!width || !height" @click="emit('download', { width, height })">
       <span class="material-symbols-outlined">download</span>
       下载原始图片
+      <span class="btn-size">{{ originalFileSizeText }}</span>
     </button>
 
     <div class="export-section">
@@ -25,13 +26,13 @@
         <span>×</span>
         <label>高 <input :value="exportHeight" type="number" min="1" :max="MAX_SIDE" @change="setHeight($event.target.value)"></label>
         <em>px</em>
-        <span class="file-size" :class="{ 'is-measuring': measuring }">{{ fileSizeText }}</span>
       </div>
     </div>
 
     <button type="button" class="download-scaled" :disabled="!validSize || isSameSize" @click="emit('download', { width: exportWidth, height: exportHeight })">
       <span class="material-symbols-outlined">open_in_new</span>
       {{ isSameSize ? '选择倍率或尺寸后下载' : `下载 ${exportWidth} × ${exportHeight}` }}
+      <span v-if="!isSameSize" class="btn-size">{{ fileSizeText }}</span>
     </button>
   </section>
 </template>
@@ -64,6 +65,11 @@ const maxMultiplier = computed(() => {
   return Math.floor(MAX_SIDE / Math.max(props.width, props.height))
 })
 const multipliers = computed(() => BASE_MULTIPLIERS.filter(value => value <= maxMultiplier.value))
+const originalFileSize = computed(() => props.source.startsWith('data:') ? dataUrlByteSize(props.source) : 0)
+const originalFileSizeText = computed(() => {
+  if (!props.width || !props.height || !props.source) return ''
+  return originalFileSize.value ? formatBytes(originalFileSize.value) : '—'
+})
 const fileSizeText = computed(() => {
   if (!validSize.value) return ''
   if (measuring.value) return '计算中…'
@@ -180,7 +186,7 @@ function scheduleMeasure() {
 .size-row input:focus{outline:1px solid var(--accent-strong);border-color:var(--accent-strong)}
 .size-row span,.size-row em{font-size:9px;font-style:normal;color:#a29b8e}
 .size-row em{flex-shrink:0}
-.size-row .file-size{flex-shrink:0;white-space:nowrap;font-family:var(--font-mono);font-size:8px;font-weight:600;color:#5d701f}
-.size-row .file-size.is-measuring{font-weight:400;color:#a29b8e}
+.btn-size{font-family:var(--font-mono);font-size:8px;font-weight:500;color:#8d877a}
+.download-scaled .btn-size{color:#657c28}
 .export-empty{margin:0;padding:5px 7px;border-radius:4px;background:#f3f0e9;font-size:8px;color:#9f988b}
 </style>
