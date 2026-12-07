@@ -132,6 +132,7 @@ const showToast = (message, type = '') => {
 editor.setToastHandler(showToast)
 
 const handleKeydown = event => {
+  console.log('[pixel-assembly][global-key]', { key: event.key, code: event.code, trusted: event.isTrusted, target: event.target?.tagName })
   if (editor.isTyping()) return
   if (event.key === 'Escape') {
     if (uploadOpen.value) return

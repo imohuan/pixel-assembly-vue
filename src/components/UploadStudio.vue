@@ -1067,6 +1067,7 @@ const handleStudioKey = event => {
     overlay: islandOverlayVisible.value,
     handled: false
   })
+  console.log('[pixel-assembly][key] raw', event.type, event.isTrusted, Date.now())
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
   if (event.code === 'Backquote' && step.value === 2) {
     event.preventDefault()
