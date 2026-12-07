@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host --port 5182",
+    "dev": "vite --host --port 5185",
     "build": "vite build",
     "preview": "vite preview"
   },

@@ -48,7 +48,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { clamp, decodeDataUrl } from '../hooks/useImageUtils'
-import { buildSelection, clearMaskedPixels, combineSelection, createSelection, fillMaskedPixels, hexToRgb, rectMask, rgbToHex, wandMask } from '../hooks/pixelSelection'
+import { buildSelection, clearMaskedPixels, combineSelection, createSelection, fillMaskedPixels, hexToRgb, rectMask, rgbToHex, selectionRows, selectionSegments, wandMask } from '../hooks/pixelSelection'
 
 const props = defineProps({
   src: { type: String, required: true },
@@ -272,6 +272,7 @@ const drawSelectionOverlay = () => {
   const strokeSegments = segments => {
     if (!segments.length) return
     const path = new Path2D()
+    if (!segments?.length) return
     for (let index = 0; index < segments.length; index += 4) {
       path.moveTo(segments[index], segments[index + 1])
       path.lineTo(segments[index + 2], segments[index + 3])
@@ -288,19 +289,11 @@ const drawSelectionOverlay = () => {
   if (selection.count) {
     target.save()
     target.fillStyle = 'rgba(93,171,255,.3)'
-    for (let y = 0; y < selection.height; y += 1) {
-      let start = -1
-      for (let x = 0; x <= selection.width; x += 1) {
-        const active = x < selection.width && selection.mask[y * selection.width + x]
-        if (active && start < 0) start = x
-        else if (!active && start >= 0) {
-          target.fillRect(start, y, x - start, 1)
-          start = -1
-        }
-      }
+    for (let index = 0; index < selection.rows.length; index += 4) {
+      target.fillRect(selection.rows[index], selection.rows[index + 1], selection.rows[index + 2] - selection.rows[index], 1)
     }
     target.restore()
-    strokeSegments(selection.segments)
+    strokeSegments(selection.segments || selectionSegments(selection.mask, selection.width, selection.height))
   }
   const isDrawingTool = props.mode === 'paint' || props.mode === 'erase'
   if (isDrawingTool && cursor.visible) {

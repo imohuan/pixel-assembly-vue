@@ -1,6 +1,6 @@
 import { reactive } from 'vue'
 import { clamp, decodeDataUrl, decodeImageBlob } from './useImageUtils'
-import { buildSelection, clearMaskedPixels, combineSelection, createSelection, fillMaskedPixels, hexToRgb, rectMask, rgbToHex, wandMask } from './pixelSelection'
+import { applyMaskedPixels, buildSelection, clearMaskedPixels, combineSelection, createSelection, fillMaskedPixels, hexToRgb, rectMask, rgbToHex, selectionSegments, wandMask } from './pixelSelection'
 
 const MAX_DIMENSION=2048
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()))
@@ -19,7 +19,7 @@ const refreshContentBounds=object=>{
     context.drawImage(source,0,0,width,height)
     object.hitCanvas=canvas;object.hitCtx=context
   }
-  const data=context.getImageData(0,0,width,height).data
+  const data=object.boundsData&&object.boundsData.length===width*height*4?object.boundsData:context.getImageData(0,0,width,height).data
   let minX=width,minY=height,maxX=-1,maxY=-1
   for(let y=0;y<height;y+=1)for(let x=0;x<width;x+=1){
     if(data[(y*width+x)*4+3]>8){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y)}
@@ -53,11 +53,21 @@ export const usePixelEditor=(options={})=>{
   let pixelClipboard=null
   const toast=(message,type='')=>toastHandler(message,type)
   const serializeObject=object=>({id:object.id,name:object.name,dataUrl:object.dataUrl,width:object.width,height:object.height,x:object.x,y:object.y,z:object.z})
-  const cloneSelection=selection=>selection?.mask?{...selection,mask:new Uint8Array(selection.mask),segments:[...selection.segments]}:createSelection()
+  const cloneSelection=selection=>selection?.mask?{...selection,mask:new Uint8Array(selection.mask),segments:selection.segments?[...selection.segments]:null,rows:selection.rows?[...selection.rows]:null}:createSelection()
   const snapshot=(includeSelection=true)=>({objects:state.objects.map(serializeObject),selected:state.selected,selectedIds:[...state.selectedIds],canvas:{...state.canvas},grid:{...state.grid},gridStep:state.gridStep,majorEvery:state.majorEvery,showGrid:state.showGrid,snapMove:state.snapMove,...(includeSelection?{selection:cloneSelection(state.selection)}:{})})
   const persist=()=>{if(canvasMode)return;try{localStorage.setItem('pixel-assembly-vue-project',JSON.stringify(projectData()))}catch{}}
   const projectData=()=>({version:3,createdAt:new Date().toISOString(),...snapshot(false),camera:{...state.camera},assets:state.assets.map(({id,name,dataUrl,width,height,componentCount,sourceName})=>({id,name,dataUrl,width,height,componentCount,sourceName}))})
   const commit=()=>{state.history.push(lastSnapshot||snapshot());if(state.history.length>100)state.history.shift();lastSnapshot=snapshot();state.future=[];persist()}
+  const syncObjectPixels=object=>{
+    const next=applyMaskedPixels(object.pixelCanvas,new Uint8Array(object.width*object.height),object.width,object.height)
+    object.dataUrl=next.toDataURL('image/png')
+    object.bitmap=next
+    object.boundsData=null
+    refreshContentBounds(object)
+    object.pixelCanvas=next
+    object.pixelCtx=next.getContext('2d',{willReadFrequently:true})
+    object.pixelCtx.imageSmoothingEnabled=false
+  }
   lastSnapshot=snapshot()
   const setSelection=(ids,primary=null)=>{
     const valid=[...new Set((Array.isArray(ids)?ids:ids==null?[]:[ids]).map(Number).filter(id=>state.objects.some(object=>object.id===id)))]
@@ -191,24 +201,17 @@ export const usePixelEditor=(options={})=>{
     if(editingObject&&selection.count&&selection.mask&&selection.width===editingObject.width&&selection.height===editingObject.height){
       stageContext.save()
       stageContext.fillStyle='rgba(60,196,224,.3)'
-      for(let y=0;y<selection.height;y+=1){
-        let start=-1
-        for(let x=0;x<=selection.width;x+=1){
-          const active=x<selection.width&&selection.mask[y*selection.width+x]
-          if(active&&start<0)start=x
-          else if(!active&&start>=0){
-            const from=worldToScreen(editingObject.x+start,editingObject.y+y)
-            const to=worldToScreen(editingObject.x+x,editingObject.y+y+1)
-            stageContext.fillRect(from.x,from.y,to.x-from.x,to.y-from.y)
-            start=-1
-          }
-        }
+      for(let index=0;index<selection.rows.length;index+=4){
+        const from=worldToScreen(editingObject.x+selection.rows[index],editingObject.y+selection.rows[index+1])
+        const to=worldToScreen(editingObject.x+selection.rows[index+2],editingObject.y+selection.rows[index+3])
+        stageContext.fillRect(from.x,from.y,to.x-from.x,to.y-from.y)
       }
       stageContext.restore()
       const path=new Path2D()
-      for(let index=0;index<selection.segments.length;index+=4){
-        const from=worldToScreen(editingObject.x+selection.segments[index],editingObject.y+selection.segments[index+1])
-        const to=worldToScreen(editingObject.x+selection.segments[index+2],editingObject.y+selection.segments[index+3])
+      const segments=selection.segments||selectionSegments(selection.mask,selection.width,selection.height)
+      for(let index=0;index<segments.length;index+=4){
+        const from=worldToScreen(editingObject.x+segments[index],editingObject.y+segments[index+1])
+        const to=worldToScreen(editingObject.x+segments[index+2],editingObject.y+segments[index+3])
         path.moveTo(from.x,from.y);path.lineTo(to.x,to.y)
       }
       stageContext.save()
@@ -511,7 +514,7 @@ export const usePixelEditor=(options={})=>{
     const x=point.x-half-expansion.left,y=point.y-half-expansion.top
     if(erase){context.clearRect(x,y,size,size)}
     else{context.fillStyle=state.brush.color;context.fillRect(x,y,size,size)}
-    object.bitmap=object.pixelCanvas;refreshContentBounds(object)
+    object.boundsData=null;refreshContentBounds(object)
     return{local:{x:point.x-expansion.left,y:point.y-expansion.top},left:expansion.left,top:expansion.top,changed:expansion.changed}
   }
   const SELECT_MODES=['select-rect','select-wand']
@@ -530,6 +533,27 @@ export const usePixelEditor=(options={})=>{
     const mask=wandMask(image,object.width,object.height,local.x,local.y,state.brush.tolerance)
     if(!mask){if(op==='replace'){state.selection=createSelection()};render(false);return}
     setSelectionMask(mask,object,op)
+  }
+  const pickWandIncremental=(object,local,op)=>{
+    if(!object.pixelCtx||object.width*object.height>2000000)return pickWandSelection(object,local,op)
+    const current=state.selection
+    const base=current?.mask&&current.width===object.width&&current.height===object.height?current:new Uint8Array(object.width*object.height)
+    const from=clamp(Math.floor(Math.min(drag.last.x,local.x)),0,object.width-1)
+    const to=clamp(Math.floor(Math.max(drag.last.x,local.x)),0,object.width-1)
+    const top=clamp(Math.floor(Math.min(drag.last.y,local.y)),0,object.height-1)
+    const bottom=clamp(Math.floor(Math.max(drag.last.y,local.y)),0,object.height-1)
+    const image=object.pixelCtx.getImageData(from,top,to-from+1,bottom-top+1)
+    let changed=false
+    for(let y=0;y<image.height;y+=1)for(let x=0;x<image.width;x+=1){
+      const globalIndex=(top+y)*object.width+from+x
+      if(base[globalIndex])continue
+      const mask=wandMask(image,image.width,image.height,x,y,state.brush.tolerance)
+      if(!mask)continue
+      for(let index=0;index<mask.length;index+=1)if(mask[index])base[(top+y)*object.width+from+index]=1
+      changed=true
+      break
+    }
+    if(changed)setSelectionMask(base,object,op)
   }
   const clearSelection=(commitChange=true)=>{
     if(state.floating)return flattenFloating(commitChange)
@@ -635,9 +659,7 @@ export const usePixelEditor=(options={})=>{
       }
       object.pixelCtx.imageSmoothingEnabled=false
       object.pixelCtx.drawImage(floating.bitmap,left-minX,top-minY)
-      object.bitmap=object.pixelCanvas
-      object.dataUrl=object.pixelCanvas.toDataURL('image/png')
-      refreshContentBounds(object)
+      syncObjectPixels(object)
       if(commitChange)commit()
     }
     state.floating=null
@@ -671,10 +693,7 @@ export const usePixelEditor=(options={})=>{
     return true
   }
   const commitSelectionPixels=object=>{
-    object.dataUrl=object.pixelCanvas.toDataURL('image/png')
-    object.bitmap=object.pixelCanvas
-    refreshContentBounds(object)
-    commit();render();refreshPalette()
+    syncObjectPixels(object);commit();render();refreshPalette()
   }
   const deleteSelectionPixels=()=>{
     const target=selectionTarget()
@@ -751,14 +770,14 @@ export const usePixelEditor=(options={})=>{
     if(state.editing==null)return
     if(state.floating)flattenFloating(false)
     const object=state.objects.find(item=>item.id===state.editing)
-    if(object?.pixelCanvas){object.dataUrl=object.pixelCanvas.toDataURL('image/png');object.bitmap=object.pixelCanvas;refreshContentBounds(object);object.pixelCanvas=null;object.pixelCtx=null;commit()}
+    if(object?.pixelCanvas){syncObjectPixels(object);object.pixelCanvas=null;object.pixelCtx=null;commit()}
     state.editing=null;state.brushCursor.visible=false;resetSelection();render();refreshPalette();toast('已完成图层编辑')
   }
   const toggleEditCurrent=()=>{if(state.editing!=null)exitEdit();else if(state.selected!=null)enterEdit(state.selected);else toast('先选中一个图层','error')}
   const clearLayerPixels=()=>{
     const object=state.objects.find(item=>item.id===state.editing);if(!object?.pixelCtx)return
     state.floating=null
-    object.pixelCtx.clearRect(0,0,object.width,object.height);object.bitmap=object.pixelCanvas;refreshContentBounds(object);object.dataUrl=object.pixelCanvas.toDataURL('image/png');commit();render();refreshPalette()
+    object.pixelCtx.clearRect(0,0,object.width,object.height);syncObjectPixels(object);commit();render();refreshPalette()
   }
   const removeColorFromLayer=color=>{
     const object=state.objects.find(item=>item.id===state.editing);if(!object?.pixelCtx)return
@@ -769,7 +788,7 @@ export const usePixelEditor=(options={})=>{
       const current=`#${[imageData.data[index],imageData.data[index+1],imageData.data[index+2]].map(value=>value.toString(16).padStart(2,'0')).join('')}`
       if(current===color){imageData.data[index]=0;imageData.data[index+1]=0;imageData.data[index+2]=0;imageData.data[index+3]=0}
     }
-    object.pixelCtx.putImageData(imageData,0,0);object.bitmap=object.pixelCanvas;refreshContentBounds(object);object.dataUrl=object.pixelCanvas.toDataURL('image/png');commit();render();refreshPalette()
+    object.pixelCtx.putImageData(imageData,0,0);syncObjectPixels(object);commit();render();refreshPalette()
   }
   const loadSamples=async()=>{
     const samples=[['头部','assets/r1_h.png'],['身体','assets/r1_b.png'],['腿 / 鞋','assets/r1_f.png']]
@@ -904,7 +923,7 @@ export const usePixelEditor=(options={})=>{
       const now=performance.now()
       if(now-drag.time<45)return
       drag.last=local;drag.time=now
-      pickWandSelection(object,local,drag.op)
+      pickWandIncremental(object,local,drag.op)
       drag.changed=true
       return
     }
@@ -938,7 +957,7 @@ export const usePixelEditor=(options={})=>{
     if(drag.type==='floating'){drag=null;render();return}
     if(drag.type==='wand'){if(drag.changed)commit();drag=null;return}
     if(drag.type==='object'&&drag.changed)commit()
-    if(drag.type==='paint'&&drag.changed){const object=state.objects.find(item=>item.id===drag.id);if(object?.pixelCanvas){object.dataUrl=object.pixelCanvas.toDataURL('image/png');object.bitmap=object.pixelCanvas;refreshContentBounds(object);commit();render();refreshPalette()}}
+    if(drag.type==='paint'&&drag.changed){const object=state.objects.find(item=>item.id===drag.id);if(object?.pixelCanvas){syncObjectPixels(object);commit();render();refreshPalette()}}
     if(drag.type==='edit-select'){
       const object=state.objects.find(item=>item.id===drag.id)
       if(object?.pixelCtx&&drag.changed&&(drag.start.x!==drag.current.x||drag.start.y!==drag.current.y)){

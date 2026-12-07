@@ -16,13 +16,30 @@ export const selectionSegments = (mask, width, height) => {
   return segments
 }
 
+export const selectionRows = (mask, width, height) => {
+  const rows = []
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width
+    let start = -1
+    for (let x = 0; x <= width; x += 1) {
+      const active = x < width && mask[row + x]
+      if (active && start < 0) start = x
+      else if (!active && start >= 0) {
+        rows.push(start, y, x, y + 1)
+        start = -1
+      }
+    }
+  }
+  return rows
+}
+
 export const buildSelection = (mask, width, height) => {
   let count = 0
   for (let index = 0; index < mask.length; index += 1) {
     if (mask[index]) count += 1
   }
   if (!count) return createSelection()
-  return { mask, width, height, count, segments: selectionSegments(mask, width, height) }
+  return { mask, width, height, count, segments: null, rows: selectionRows(mask, width, height) }
 }
 
 export const combineSelection = (current, next, op, width, height) => {
@@ -100,6 +117,27 @@ export const clearMaskedPixels = (context, mask, width, height) => {
     data[at + 3] = 0
   }
   context.putImageData(image, 0, 0)
+}
+
+export const applyMaskedPixels = (source, mask, width, height, paint = null) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  context.drawImage(source, 0, 0)
+  const image = context.getImageData(0, 0, width, height)
+  const data = image.data
+  const values = paint ? [paint[0], paint[1], paint[2], paint[3] ?? 255] : [0, 0, 0, 0]
+  for (let index = 0; index < mask.length; index += 1) {
+    if (!mask[index]) continue
+    const at = index * 4
+    data[at] = values[0]
+    data[at + 1] = values[1]
+    data[at + 2] = values[2]
+    data[at + 3] = values[3]
+  }
+  context.putImageData(image, 0, 0)
+  return canvas
 }
 
 export const fillMaskedPixels = (context, mask, width, height, rgb) => {
