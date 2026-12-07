@@ -536,26 +536,38 @@ export const usePixelEditor=(options={})=>{
     if(!mask){if(op==='replace'){state.selection=createSelection()};render(false);return}
     setSelectionMask(mask,object,op)
   }
-  const pickWandIncremental=(object,local,op)=>{
-    if(!object.pixelCtx||object.width*object.height>2000000)return pickWandSelection(object,local,op)
-    const current=state.selection
-    const base=current?.mask&&current.width===object.width&&current.height===object.height?current:new Uint8Array(object.width*object.height)
-    const from=clamp(Math.floor(Math.min(drag.last.x,local.x)),0,object.width-1)
-    const to=clamp(Math.floor(Math.max(drag.last.x,local.x)),0,object.width-1)
-    const top=clamp(Math.floor(Math.min(drag.last.y,local.y)),0,object.height-1)
-    const bottom=clamp(Math.floor(Math.max(drag.last.y,local.y)),0,object.height-1)
-    const image=object.pixelCtx.getImageData(from,top,to-from+1,bottom-top+1)
+  const pickWandTrail=(object,fromPoint,toPoint,op,sourceSelection)=>{
+    if(!object.pixelCtx)return false
+    const source=object.pixelCtx.getImageData(0,0,object.width,object.height)
     let changed=false
-    for(let y=0;y<image.height;y+=1)for(let x=0;x<image.width;x+=1){
-      const globalIndex=(top+y)*object.width+from+x
-      if(base[globalIndex])continue
-      const mask=wandMask(image,image.width,image.height,x,y,state.brush.tolerance)
-      if(!mask)continue
-      for(let index=0;index<mask.length;index+=1)if(mask[index])base[(top+y)*object.width+from+index]=1
-      changed=true
-      break
+    const sameSize=sourceSelection?.mask&&sourceSelection.width===object.width&&sourceSelection.height===object.height
+    const out=op==='replace'
+      ? new Uint8Array(object.width*object.height)
+      : (sameSize?new Uint8Array(sourceSelection.mask):new Uint8Array(object.width*object.height))
+    let x=clamp(fromPoint.x,0,object.width-1),y=clamp(fromPoint.y,0,object.height-1)
+    const targetX=clamp(toPoint.x,0,object.width-1),targetY=clamp(toPoint.y,0,object.height-1)
+    const dx=Math.abs(targetX-x),sx=x<targetX?1:-1,dy=-Math.abs(targetY-y),sy=y<targetY?1:-1
+    let error=dx+dy
+    while(true){
+      if(op==='replace')out.fill(0)
+      const mask=wandMask(source,object.width,object.height,x,y,state.brush.tolerance)
+      if(mask){
+        if(op==='subtract'){
+          for(let index=0;index<out.length;index+=1)if(mask[index])out[index]=0
+        }else{
+          for(let index=0;index<mask.length;index+=1)if(mask[index])out[index]=1
+        }
+        changed=true
+      }
+      if(x===targetX&&y===targetY)break
+      const doubled=error*2
+      if(doubled>=dy){error+=dy;x+=sx}
+      if(doubled<=dx){error+=dx;y+=sy}
     }
-    if(changed)setSelectionMask(base,object,op)
+    if(!changed)return false
+    state.selection=buildSelection(out,object.width,object.height)
+    render(false)
+    return true
   }
   const clearSelection=(commitChange=true)=>{
     if(state.floating)return flattenFloating(commitChange)
@@ -871,7 +883,7 @@ export const usePixelEditor=(options={})=>{
         if(state.brush.mode==='select-wand'){
           if(inside){
             pickWandSelection(object,local,op)
-            drag={type:'wand',id:object.id,op,last:local,time:performance.now(),changed:true}
+            drag={type:'wand',id:object.id,op,last:local,lastSelection:state.selection,time:performance.now(),changed:true}
           }
           else if(op==='replace'){state.selection=createSelection();render(false)}
           return
@@ -886,7 +898,10 @@ export const usePixelEditor=(options={})=>{
     }
     const object=hit(point)
     if(object){
-      if(event.shiftKey){toggleSelection(object.id);render();refreshPalette();return}
+      if(event.shiftKey){
+        drag={type:'marquee',start:point,current:point,base:[...state.selectedIds],containOnly:event.ctrlKey||event.metaKey,client:{x:event.clientX,y:event.clientY},moved:false,toggleId:object.id}
+        render();refreshPalette();return
+      }
       if(!isSelected(object.id))setSelection([object.id],object.id)
       const selected=selectedObjects()
       drag={type:'object',id:object.id,start:point,origins:selected.map(item=>({id:item.id,x:item.x,y:item.y})),bounds:selectionBounds(selected),blockSnap:event.ctrlKey||event.metaKey,changed:false}
@@ -925,9 +940,12 @@ export const usePixelEditor=(options={})=>{
       if(local.x===drag.last.x&&local.y===drag.last.y)return
       const now=performance.now()
       if(now-drag.time<45)return
-      drag.last=local;drag.time=now
-      pickWandIncremental(object,local,drag.op)
-      drag.changed=true
+      if(pickWandTrail(object,drag.last,local,drag.op,drag.lastSelection)){
+        drag.lastSelection=state.selection
+        drag.last=local
+        drag.time=now
+        drag.changed=true
+      }
       return
     }
     if(drag.type==='edit-select'){
@@ -974,7 +992,10 @@ export const usePixelEditor=(options={})=>{
       }
       drag=null;render();return
     }
-    if(drag.type==='marquee'){drag=null;render();refreshPalette();return}
+    if(drag.type==='marquee'){
+      if(drag.toggleId&&!drag.moved)toggleSelection(drag.toggleId)
+      drag=null;render();refreshPalette();return
+    }
     drag=null
   }
   const handleWheel=event=>{
