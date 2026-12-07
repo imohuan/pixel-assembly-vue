@@ -38,7 +38,10 @@ const props = defineProps({
 
 const emit = defineEmits(['update:brushSize', 'pick-color', 'history'])
 
-const editor = usePixelEditor({ canvasMode: true })
+const editor = usePixelEditor({
+  canvasMode: true,
+  onPickColor: color => emit('pick-color', color)
+})
 const stageRef = ref(null)
 let loadToken = 0
 let bound = false

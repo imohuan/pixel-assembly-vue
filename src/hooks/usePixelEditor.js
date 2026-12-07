@@ -52,6 +52,7 @@ export const usePixelEditor=(options={})=>{
   let centerOnMount=false,suspendRender=false
   let pixelClipboard=null
   const toast=(message,type='')=>toastHandler(message,type)
+  const pickColorHandler=typeof options.onPickColor==='function'?options.onPickColor:null
   const serializeObject=object=>({id:object.id,name:object.name,dataUrl:object.dataUrl,width:object.width,height:object.height,x:object.x,y:object.y,z:object.z})
   const cloneSelection=selection=>selection?.mask?{...selection,mask:new Uint8Array(selection.mask),segments:selection.segments?[...selection.segments]:null,rows:selection.rows?[...selection.rows]:null}:createSelection()
   const snapshot=(includeSelection=true)=>({objects:state.objects.map(serializeObject),selected:state.selected,selectedIds:[...state.selectedIds],canvas:{...state.canvas},grid:{...state.grid},gridStep:state.gridStep,majorEvery:state.majorEvery,showGrid:state.showGrid,snapMove:state.snapMove,...(includeSelection?{selection:cloneSelection(state.selection)}:{})})
@@ -487,6 +488,7 @@ export const usePixelEditor=(options={})=>{
     state.palette=[...counts.entries()].map(([color,count])=>({color,count})).sort((a,b)=>b.count-a.count).slice(0,160)
   }
   const setBrushColor=color=>{state.brush.color=color;state.brush.mode='paint';refreshPalette();if(state.editing==null&&state.selected!=null)enterEdit(state.selected)}
+  const pickCanvasColor=color=>{setBrushColor(color);pickColorHandler?.(color)}
   const selectObject=(id,options={})=>{
     if(options.toggle){toggleSelection(id);render();refreshPalette();return}
     setSelection([id],id);render();refreshPalette()
@@ -859,7 +861,7 @@ export const usePixelEditor=(options={})=>{
       const local=state.brush.mode==='select-wand'?layerPixel(object,point):layerPixelUnclamped(object,point)
       if(state.brush.mode==='picker'){
         const pixel=object.pixelCtx?.getImageData(local.x,local.y,1,1).data
-        if(pixel&&pixel[3]>=16)setBrushColor(rgbToHex(pixel[0],pixel[1],pixel[2]))
+        if(pixel&&pixel[3]>=16)pickCanvasColor(rgbToHex(pixel[0],pixel[1],pixel[2]))
         render(false);return
       }
       if(isSelectMode(state.brush.mode)){
