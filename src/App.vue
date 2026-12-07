@@ -6,6 +6,7 @@
       @toggle-focus="editor.setFocusMode(!editor.focusMode)"
       @import-project="jsonFile?.click()"
       @open-upload="pickImages"
+      @load-test-upload="loadTestUpload"
     />
 
     <div class="flex-1 flex overflow-hidden min-h-0" :class="{ 'upload-hidden': uploadOpen }">
@@ -87,6 +88,7 @@ import UploadStudio from './components/UploadStudio.vue'
 import { fingerprintClipboardFiles, useImageHistory } from './hooks/useImageHistory'
 import { usePixelEditor } from './hooks/usePixelEditor'
 import { useUploadPipeline } from './hooks/useUploadPipeline'
+import { loadUploadTestImages } from './hooks/useUploadTestStore'
 
 const editor = usePixelEditor()
 const jsonFile = ref(null)
@@ -106,6 +108,15 @@ const { openUploadDialog, closeUploadDialog } = useUploadPipeline({
 })
 
 const pickImages = () => imageFile.value?.click()
+const loadTestUpload = async () => {
+  const images = await loadUploadTestImages()
+  if (!images.length) {
+    showToast('没有可用的测试图片', 'error')
+    return
+  }
+  uploadImages.value = images
+  uploadOpen.value = true
+}
 const handleImageFiles = event => {
   const files = event.target.files
   if (files?.length) openUploadDialog(files)

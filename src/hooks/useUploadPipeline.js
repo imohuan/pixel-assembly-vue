@@ -1,5 +1,6 @@
 import { fileToDataUrl } from './useImageUtils'
 import { buildPartsFromDataUrl } from './useIslandSplit'
+import { saveUploadTestImages } from './useUploadTestStore'
 
 export const useUploadPipeline = ({ editor, uploadStatus, toast, uploadOpen, uploadImages }) => {
   const setUploadStatus = (text, busy = true) => {
@@ -35,6 +36,7 @@ export const useUploadPipeline = ({ editor, uploadStatus, toast, uploadOpen, upl
     try {
       const images = []
       for (const file of list) images.push({ name: file.name, dataUrl: await fileToDataUrl(file) })
+      await saveUploadTestImages(images)
       uploadImages.value = images
       uploadOpen.value = true
       setUploadStatus('', false)

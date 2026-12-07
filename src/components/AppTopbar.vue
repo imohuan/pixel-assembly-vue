@@ -97,19 +97,33 @@
         <span class="material-symbols-outlined">add_photo_alternate</span>
         <span>上传图片</span>
       </button>
+      <button v-if="testUploads.length" class="upload-cta is-test" type="button" title="加载最近上传测试图片" @click="$emit('load-test-upload')">
+        <span class="material-symbols-outlined">history</span>
+        <span>加载测试图</span>
+      </button>
     </div>
   </header>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { loadUploadTestImages } from '../hooks/useUploadTestStore'
 
 const props = defineProps({
   editor: { type: Object, required: true },
   focusMode: Boolean
 })
 
-defineEmits(['toggle-focus', 'import-project', 'open-upload'])
+defineEmits(['toggle-focus', 'import-project', 'open-upload', 'load-test-upload'])
+
+const testUploads = ref([])
+onMounted(async () => {
+  try {
+    testUploads.value = await loadUploadTestImages()
+  } catch {
+    testUploads.value = []
+  }
+})
 
 const editingName = computed(() => props.editor.objects.find(item => item.id === props.editor.editing)?.name || '未命名图层')
 const isMarquee = computed(() => props.editor.brush.mode === 'select-rect')
@@ -269,6 +283,8 @@ const modeDetail = computed(() => {
 }
 .upload-cta .material-symbols-outlined{font-size:14px}
 .upload-cta:hover{background:#2a2e33}
+.upload-cta.is-test{background:#2f332f;color:#f4f6f2}
+.upload-cta.is-test:hover{background:#3f4540}
 
 :deep(.kit-icon-btn){width:24px;height:24px;border-radius:4px;color:#5d6167}
 :deep(.kit-icon-btn .material-symbols-outlined){font-size:15px}

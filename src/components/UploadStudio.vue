@@ -130,6 +130,21 @@
               </div>
 
               <section class="config-group">
+                <div class="cfg-field algorithm-row">
+                  <span>算法</span>
+                  <kit-select
+                    v-model="pixelConfig.algorithm"
+                    class="pixel-select"
+                    size="sm"
+                    :options="algorithmOptions"
+                  ></kit-select>
+                </div>
+                <p v-if="pixelConfig.algorithm === 'perfect'" class="algorithm-note">
+                  Perfect Pixel 适合已经是像素风格的图片；网格数设为 0 表示自动识别。
+                </p>
+              </section>
+
+              <section v-if="pixelConfig.algorithm === 'standard'" class="config-group">
                 <div class="group-title">尺寸与采样</div>
                 <div class="field-grid">
                   <label class="cfg-field"><span>宽度</span><input v-model.number="pixelConfig.width" type="number" min="1" max="2048"></label>
@@ -154,6 +169,28 @@
                     size="sm"
                     :options="upsampleOptions"
                   ></kit-select>
+                </div>
+              </section>
+
+              <section v-else class="config-group">
+                <div class="group-title">Perfect Pixel 参数</div>
+                <div class="cfg-field is-wide">
+                  <span>采样方式</span>
+                  <kit-select
+                    v-model="pixelConfig.perfectSampleMethod"
+                    class="pixel-select"
+                    size="sm"
+                    :options="perfectSampleOptions"
+                  ></kit-select>
+                </div>
+                <div class="field-grid">
+                  <label class="cfg-field"><span>网格宽 <i>0=自动</i></span><input v-model.number="pixelConfig.perfectGridWidth" type="number" min="0" max="4096"></label>
+                  <label class="cfg-field"><span>网格高 <i>0=自动</i></span><input v-model.number="pixelConfig.perfectGridHeight" type="number" min="0" max="4096"></label>
+                  <label class="cfg-field"><span>精修强度</span><input v-model.number="pixelConfig.perfectRefineIntensity" type="number" min="0" max="0.5" step="0.01"></label>
+                </div>
+                <div class="switch-row">
+                  <div><b>近方形修正</b><small>宽高只差 1 时自动对齐正方形</small></div>
+                  <kit-switch :model-value="pixelConfig.perfectFixSquare" @update:model-value="pixelConfig.perfectFixSquare = $event"></kit-switch>
                 </div>
               </section>
 
@@ -388,13 +425,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import CanvasStageLite from './CanvasStageLite.vue'
 import { clamp } from '../hooks/useImageUtils'
-import { PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
+import { PERFECT_PIXEL_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
 
 const props = defineProps({ images: { type: Array, required: true } })
 const emit = defineEmits(['close', 'assets'])
 
 const step = ref(1)
-const pixelConfig = reactive({ ...PIXEL_DEFAULTS })
+const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_DEFAULTS })
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
 const pixelResult = ref(null)
 const splitResult = ref(null)
@@ -432,6 +469,15 @@ const paletteOptions = [
   { label: '自适应（保留主要颜色）', value: 'adaptive' },
   { label: '固定 RGB 分级', value: 'fixed' },
   { label: '灰度', value: 'grayscale' }
+]
+const algorithmOptions = [
+  { label: '标准像素化', value: 'standard' },
+  { label: 'Perfect Pixel 网格检测', value: 'perfect' }
+]
+const perfectSampleOptions = [
+  { label: '中心采样', value: 'center' },
+  { label: '中位数采样', value: 'median' },
+  { label: '多数色采样', value: 'majority' }
 ]
 
 const sourceUrl = computed(() => props.images[0]?.dataUrl || '')
@@ -1128,6 +1174,8 @@ onBeforeUnmount(() => {
 .config-group{padding:8px 0;border-bottom:1px solid #ece7dc}
 .group-title{margin-bottom:6px;font-size:9px;font-weight:600;letter-spacing:.08em;color:#8a8478}
 .group-title--row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.algorithm-row{margin-bottom:6px}
+.algorithm-note{margin-top:4px;font-size:8px;line-height:1.3;color:#a29b8e}
 .clean-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;padding:7px 8px;border-radius:5px;background:var(--surface-container-lowest,#fffefa);border:1px solid var(--outline-variant,#ddd8cd)}
 .clean-head b{display:block;font-size:11px;line-height:1.2;font-weight:600;color:var(--primary,#15171a)}
 .clean-head span{font-size:8px;color:#989184}
