@@ -466,7 +466,7 @@ const emit = defineEmits(['close', 'assets'])
 
 const step = ref(1)
 const islandSeed = ref(1)
-const islandOpacity = ref(.35)
+const islandOpacity = ref(1)
 const islandOverlayVisible = ref(false)
 const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
@@ -1059,20 +1059,10 @@ const confirm = async () => {
 }
 
 const handleStudioKey = event => {
-  console.log('[pixel-assembly][key]', {
-    step: step.value,
-    key: event.key,
-    code: event.code,
-    active: document.activeElement?.tagName || '',
-    overlay: islandOverlayVisible.value,
-    handled: false
-  })
-  console.log('[pixel-assembly][key] raw', event.type, event.isTrusted, Date.now())
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
   if (event.code === 'Backquote' && step.value === 2) {
     event.preventDefault()
     islandOverlayVisible.value = !islandOverlayVisible.value
-    console.log('[pixel-assembly][key] overlay toggled', islandOverlayVisible.value)
     return
   }
   if (event.key === 'Escape' && paintRef.value?.confirmFloating()) {
@@ -1227,7 +1217,7 @@ onBeforeUnmount(() => {
 }
  .compare{height:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
 .clean-stage{position:relative;height:100%;min-height:0;display:flex}
-.clean-island-overlay{position:absolute;inset:0;pointer-events:none;image-rendering:pixelated}
+.clean-island-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;image-rendering:pixelated}
 .island-actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
 .hover-color-panel{
   position:absolute;right:10px;top:10px;z-index:8;
