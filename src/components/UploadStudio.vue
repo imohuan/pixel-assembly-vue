@@ -392,9 +392,6 @@
                 <span>分割结果</span>
                 <b>{{ parts.length }}</b>
                 <span v-if="splitResult?.autoEdge" class="auto-chip">边缘去底</span>
-                  <button type="button" title="重新随机孤岛颜色" :disabled="splitPending" @click="islandSeed += 1">
-                  <span class="material-symbols-outlined">refresh</span>
-                </button>
               </div>
 
               <section class="config-group">
@@ -410,9 +407,16 @@
                   <span>容差 <i>{{ splitConfig.tolerance }}</i></span>
                   <kit-slider :model-value="splitConfig.tolerance" min="0" max="255" step="1" @update:model-value="splitConfig.tolerance = $event"></kit-slider>
                 </div>
-                <div class="cfg-field is-wide stacked">
-                  <span>叠加透明度 <i>{{ Math.round(islandOpacity * 100) }}%</i></span>
-                  <kit-slider :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+                <div class="island-color-row">
+                  <div class="island-color-head">
+                    <span>叠加透明度</span>
+                    <i>{{ Math.round(islandOpacity * 100) }}%</i>
+                  </div>
+                  <kit-slider class="island-opacity-slider" :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+                  <button type="button" class="island-refresh-btn" title="重新随机孤岛颜色" :disabled="splitPending" @click="islandSeed += 1">
+                    <span class="material-symbols-outlined">refresh</span>
+                    <span>刷新颜色</span>
+                  </button>
                 </div>
               </section>
 
