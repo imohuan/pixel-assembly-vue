@@ -1125,6 +1125,11 @@ const confirm = async () => {
 
 const handleStudioKey = event => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')) return
+  if (event.code === 'Backquote' && step.value === 2) {
+    event.preventDefault()
+    switchCleanTab(cleanPanelTab.value === 'island' ? 'edit' : 'island')
+    return
+  }
   if (event.key === 'Escape' && paintRef.value?.confirmFloating()) {
     event.preventDefault()
     return
