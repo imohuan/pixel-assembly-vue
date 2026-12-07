@@ -113,7 +113,8 @@ export const normalizeSplitConfig = (config = {}) => ({
   splitIslands: config.splitIslands !== false,
   minArea: clamp(Math.round(number(config.minArea, SPLIT_DEFAULTS.minArea)), 0, 100000),
   seed: clamp(Math.round(number(config.seed, 1)), 1, 999999999),
-  opacity: config.opacity == null ? null : clampNumber(config.opacity, 0, 1, .32)
+  opacity: config.opacity == null ? null : clampNumber(config.opacity, 0, 1, .32),
+  bgOpacity: config.bgOpacity == null ? 0 : clampNumber(config.bgOpacity, 0, 1, 0)
 })
 
 const applySmoothing = (context, mode) => {
@@ -688,6 +689,26 @@ const removeEdgeBackgroundSmart = (data, width, height, tolerance) => {
   }
 }
 
+const removeBackgroundWithOpacity = (data, width, height, apply, opacity) => {
+  const total = width * height
+  const original = new Uint8ClampedArray(total)
+  for (let index = 0; index < total; index += 1) original[index] = data[index * 4 + 3]
+  apply()
+  const removed = new Uint8Array(total)
+  for (let index = 0; index < total; index += 1) {
+    if (original[index] > 8 && data[index * 4 + 3] < 8) removed[index] = 1
+  }
+  return { original, removed }
+}
+
+const restoreRemovedBackground = (data, original, removed, opacity) => {
+  const scale = clamp(Number(opacity), 0, 1)
+  for (let index = 0; index < removed.length; index += 1) {
+    if (!removed[index]) continue
+    data[index * 4 + 3] = Math.round(original[index] * scale)
+  }
+}
+
 const sortComponentsByLayout = components => {
   if (components.length < 2) return components
   const heights = components.map(component => component.maxY - component.minY + 1).sort((a, b) => a - b)
@@ -874,6 +895,37 @@ const tintedCanvas = (data, width, height, components, seed = 1, opacity = null)
   return canvas
 }
 
+export const tintedDataUrl = async (dataUrl, input = {}) => {
+  const config = normalizeSplitConfig(input)
+  const source = await decodeDataUrl(dataUrl)
+  try {
+    const width = source.width || source.naturalWidth || 0
+    const height = source.height || source.naturalHeight || 0
+    if (!width || !height) throw new Error('像素图尺寸为空')
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    context.clearRect(0, 0, width, height)
+    context.drawImage(source, 0, 0)
+    const imageData = context.getImageData(0, 0, width, height)
+    const data = imageData.data
+    let transparent = 0
+    for (let index = 3; index < data.length; index += 4) if (data[index] < 250) transparent += 1
+    const smartEdge = config.removeBg === 'smart'
+    const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
+    let background = null
+    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance), config.bgOpacity)
+    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance), config.bgOpacity)
+    const components = splitComponents(data, width, height, config.connectivity)
+      .filter(component => component.pixels.length >= config.minArea)
+    if (background) restoreRemovedBackground(data, background.original, background.removed, config.bgOpacity)
+    return tintedCanvas(data, width, height, components, config.seed, config.opacity).toDataURL('image/png')
+  } finally {
+    source.close?.()
+  }
+}
+
 export const splitPixels = async (dataUrl, input = {}) => {
   const config = normalizeSplitConfig(input)
   const source = await decodeDataUrl(dataUrl)
@@ -896,9 +948,9 @@ export const splitPixels = async (dataUrl, input = {}) => {
     }
     const smartEdge = config.removeBg === 'smart'
     const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
-    if (smartEdge) removeEdgeBackgroundSmart(data, width, height, config.tolerance)
-    else if (autoEdge) removeEdgeBackground(data, width, height, config.tolerance)
-    context.putImageData(imageData, 0, 0)
+    let background = null
+    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance), config.bgOpacity)
+    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance), config.bgOpacity)
 
     let components = config.splitIslands
       ? splitComponents(data, width, height, config.connectivity)
@@ -906,6 +958,8 @@ export const splitPixels = async (dataUrl, input = {}) => {
     if (config.minArea > 0) components = components.filter(component => component.area >= config.minArea)
     if (!components.length) throw new Error('没有找到可见像素，请降低最小部件面积或关闭背景移除')
 
+    if (background) restoreRemovedBackground(data, background.original, background.removed, config.bgOpacity)
+    context.putImageData(imageData, 0, 0)
     const previewUrl = tintedCanvas(data, width, height, components, config.seed, config.opacity).toDataURL('image/png')
     const parts = components.map((component, index) => {
       const part = componentCanvas(data, width, component)
@@ -925,6 +979,7 @@ export const splitPixels = async (dataUrl, input = {}) => {
       height,
       previewScale: 1,
       previewUrl,
+      dataUrl: canvas.toDataURL('image/png'),
       parts,
       componentCount: parts.length,
       autoEdge: autoEdge || smartEdge

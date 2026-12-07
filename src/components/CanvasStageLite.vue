@@ -35,7 +35,9 @@ const props = defineProps({
   mode: { type: String, default: 'paint' },
   wandTolerance: { type: Number, default: 32 },
   canvasSettings: { type: Object, default: null },
-  gridSettings: { type: Object, default: null }
+  gridSettings: { type: Object, default: null },
+  overlaySrc: { type: String, default: '' },
+  overlayOpacity: { type: Number, default: 1 }
 })
 
 const emit = defineEmits(['update:brushSize', 'pick-color', 'history'])
@@ -46,6 +48,8 @@ const editor = usePixelEditor({
 })
 const stageRef = ref(null)
 let loadToken = 0
+let overlayToken = 0
+let overlayBitmap = null
 let bound = false
 
 const ringClass = computed(() => ({
@@ -77,8 +81,9 @@ const loadSource = async () => {
   return loadSourceFromUrl(props.src, token)
 }
 
-const loadSourceFromUrl = async (source, token) => {
+const loadSourceFromUrl = async (source, token, options = {}) => {
   if (!source || !stageRef.value) return
+  const previousCamera = options.preserveView ? { ...editor.state.camera } : null
   editor.state.objects.splice(0)
   editor.state.selectedIds.splice(0)
   editor.state.selected = null
@@ -105,7 +110,12 @@ const loadSourceFromUrl = async (source, token) => {
     const object = editor.objects[0]
     if (object) {
       editor.enterEdit(object.id)
-      requestAnimationFrame(() => requestAnimationFrame(fitView))
+      if (previousCamera) {
+        Object.assign(editor.state.camera, previousCamera)
+        editor.render(false)
+      } else {
+        requestAnimationFrame(() => requestAnimationFrame(fitView))
+      }
     }
     emitHistory()
   } catch {
@@ -121,6 +131,26 @@ watch(() => props.wandTolerance, value => editor.applyWandTolerance(value))
 watch(() => props.canvasSettings, value => value && editor.updateCanvas(value), { deep: true, immediate: true })
 watch(() => props.gridSettings, value => value && editor.updateGridSettings(value), { deep: true, immediate: true })
 watch(() => props.canvasSettings, () => editor.render(false), { deep: true })
+watch(() => props.overlayOpacity, value => editor.setOverlay(overlayBitmap, value))
+watch(() => props.overlaySrc, async source => {
+  const token = ++overlayToken
+  if (!source) {
+    overlayBitmap = null
+    editor.clearOverlay()
+    return
+  }
+  try {
+    const bitmap = await decodeDataUrl(source)
+    if (token !== overlayToken) return
+    overlayBitmap = bitmap
+    editor.setOverlay(bitmap, props.overlayOpacity)
+  } catch {
+    if (token === overlayToken) {
+      overlayBitmap = null
+      editor.clearOverlay()
+    }
+  }
+}, { immediate: true })
 watch(() => [editor.canUndo, editor.canRedo], emitHistory)
 watch(() => editor.editing, () => emitHistory())
 
@@ -140,7 +170,7 @@ onBeforeUnmount(() => {
 const undo = () => editor.undo()
 const redo = () => editor.redo()
 const reset = () => loadSource()
-const replaceSource = value => loadSourceFromUrl(value, ++loadToken)
+const replaceSource = value => loadSourceFromUrl(value, ++loadToken, { preserveView: true })
 const exportDataUrl = () => {
   editor.exitEdit()
   return editor.objects[0]?.dataUrl || ''

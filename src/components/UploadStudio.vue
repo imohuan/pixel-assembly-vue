@@ -70,19 +70,11 @@
               :wand-tolerance="cleanBrush.tolerance"
               :canvas-settings="cleanupMode === 'island' ? islandCanvas : cleanCanvas"
               :grid-settings="cleanupMode === 'island' ? islandGrid : cleanGrid"
+              :overlay-src="cleanupMode === 'island' ? islandPreview : ''"
+              :overlay-opacity="1"
               @update:brush-size="cleanBrush.size = $event"
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
               @history="Object.assign(cleanHistory, $event)"
-            />
-            <div v-if="cleanupMode === 'island'" class="island-mode-backdrop"></div>
-            <IslandOverlay
-              v-if="cleanupMode === 'island' && islandSource"
-              class="clean-island-overlay"
-              :src="islandSource"
-              :seed="islandSeed"
-              :opacity="islandOpacity"
-              :connectivity="splitConfig.connectivity"
-              :min-area="splitConfig.minArea"
             />
             <div class="hover-color-panel">
               <span class="hover-swatch" :style="{ background: paintRef?.hoverColor || 'transparent' }"></span>
@@ -271,6 +263,14 @@
                   </div>
                   <span class="clean-count">{{ pixelResult?.width || 0 }} × {{ pixelResult?.height || 0 }}</span>
                 </div>
+                <div class="clean-mode-switch">
+                  <button type="button" :class="{ active: cleanupMode === 'edit' }" @click="cleanupMode = 'edit'">
+                    <i class="material-symbols-outlined">edit</i><span>编辑</span>
+                  </button>
+                  <button type="button" :class="{ active: cleanupMode === 'island' }" @click="cleanupMode = 'island'">
+                    <i class="material-symbols-outlined">grid_view</i><span>孤岛剔除</span><kbd>~</kbd>
+                  </button>
+                </div>
 
                 <div class="tool-grid">
                   <button type="button" :class="{ active: cleanBrush.mode === 'paint' }" title="绘制（Q）" @click="cleanBrush.mode = 'paint'"><i class="material-symbols-outlined">brush</i><span>绘制</span><kbd>Q</kbd></button>
@@ -313,49 +313,67 @@
                   <button type="button" title="适应窗口（R）" @click="paintRef?.fitView()"><span>适应</span></button>
                 </div>
               </section>
-              <section v-if="cleanupMode === 'island'" class="config-group island-panel">
-                <div class="group-title">孤岛分色</div>
-                <div class="island-actions is-highlight">
-                  <button type="button" class="ghost-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
-                    <span class="material-symbols-outlined">casino</span>
-                  </button>
-                  <div class="cfg-field is-wide stacked">
-                    <span>叠加透明度 <i>{{ Math.round(islandOpacity * 100) }}%</i></span>
-                    <kit-slider :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+              <div v-if="cleanupMode === 'island'" class="island-config-panel">
+                <div class="island-panel-head">
+                  <div class="island-panel-copy">
+                    <b>孤岛剔除</b>
+                    <span>按 ~ 返回编辑</span>
+                  </div>
+                  <div class="island-panel-actions">
+                    <button type="button" class="primary-btn" @click="applyIsland">应用</button>
+                    <button type="button" class="ghost-btn" @click="discardIsland">放弃</button>
                   </div>
                 </div>
-              </section>
+                <section class="config-group island-section">
+                  <div class="group-title">孤岛分色</div>
+                  <div class="island-actions">
+                    <button type="button" class="ghost-btn" title="重新随机孤岛颜色" @click="islandSeed += 1">
+                      <span class="material-symbols-outlined">casino</span>
+                    </button>
+                    <div class="cfg-field is-wide stacked">
+                      <span>叠加透明度 <i>{{ Math.round(islandOpacity * 100) }}%</i></span>
+                      <kit-slider :model-value="islandOpacity" min="0" max="1" step=".01" @update:model-value="islandOpacity = $event"></kit-slider>
+                    </div>
+                  </div>
+                </section>
 
-              <section v-if="cleanupMode === 'island'" class="config-group">
-                <div class="group-title">背景剔除</div>
-                <div class="segmented segmented--four">
-                  <button type="button" :class="{ active: splitConfig.removeBg === 'auto' }" @click="splitConfig.removeBg = 'auto'">自动</button>
-                  <button type="button" :class="{ active: splitConfig.removeBg === 'edge' }" @click="splitConfig.removeBg = 'edge'">边缘</button>
-                  <button type="button" :class="{ active: splitConfig.removeBg === 'smart' }" @click="splitConfig.removeBg = 'smart'">智能边缘</button>
-                  <button type="button" :class="{ active: splitConfig.removeBg === 'none' }" @click="splitConfig.removeBg = 'none'">不处理</button>
-                </div>
-                <div v-if="splitConfig.removeBg !== 'none'" class="cfg-field is-wide stacked">
-                  <span>容差 <i>{{ splitConfig.tolerance }}</i></span>
-                  <kit-slider :model-value="splitConfig.tolerance" min="0" max="255" step="1" @update:model-value="splitConfig.tolerance = $event"></kit-slider>
-                </div>
-                <button type="button" class="primary-btn" @click="applyIslandCleanup">执行背景剔除</button>
-              </section>
+                <section class="config-group island-section">
+                  <div class="group-title">背景剔除</div>
+                  <div class="segmented segmented--four">
+                    <button type="button" :class="{ active: islandSplit.removeBg === 'auto' }" @click="islandSplit.removeBg = 'auto'">自动</button>
+                    <button type="button" :class="{ active: islandSplit.removeBg === 'edge' }" @click="islandSplit.removeBg = 'edge'">边缘</button>
+                    <button type="button" :class="{ active: islandSplit.removeBg === 'smart' }" @click="islandSplit.removeBg = 'smart'">智能边缘</button>
+                    <button type="button" :class="{ active: islandSplit.removeBg === 'none' }" @click="islandSplit.removeBg = 'none'">不处理</button>
+                  </div>
+                  <div v-if="islandSplit.removeBg !== 'none'" class="cfg-field is-wide stacked">
+                    <span>容差 <i>{{ islandSplit.tolerance }}</i></span>
+                    <kit-slider :model-value="islandSplit.tolerance" min="0" max="255" step="1" @update:model-value="islandSplit.tolerance = $event"></kit-slider>
+                  </div>
+                  <div v-if="islandSplit.removeBg !== 'none'" class="cfg-field is-wide stacked">
+                    <span>背景透明度 <i>{{ Math.round(islandSplit.bgOpacity * 100) }}%</i></span>
+                    <kit-slider :model-value="islandSplit.bgOpacity" min="0" max="1" step=".01" @update:model-value="islandSplit.bgOpacity = $event"></kit-slider>
+                  </div>
+                  <p v-if="islandSplit.removeBg !== 'none'" class="island-note">100% 保留背景，0% 完全透明删除</p>
+                  <button type="button" class="primary-btn" @click="applyIslandCleanup">执行背景剔除</button>
+                </section>
 
-              <section v-if="cleanupMode === 'island'" class="config-group">
-                <div class="group-title">连接与过滤</div>
-                <div class="segmented segmented--two">
-                  <button type="button" :class="{ active: splitConfig.connectivity === 4 }" @click="splitConfig.connectivity = 4">4 邻接</button>
-                  <button type="button" :class="{ active: splitConfig.connectivity === 8 }" @click="splitConfig.connectivity = 8">8 邻接</button>
-                </div>
-                <div class="cfg-field is-wide stacked">
-                  <span>过滤零散像素 <i>{{ splitConfig.minArea }}</i></span>
-                  <kit-slider :model-value="splitConfig.minArea" min="0" max="50" step="1" @update:model-value="splitConfig.minArea = $event"></kit-slider>
-                </div>
-                <div class="island-actions">
-                  <button type="button" class="primary-btn" @click="applyIsland">应用</button>
-                  <button type="button" class="ghost-btn" @click="discardIsland">放弃</button>
-                </div>
-              </section>
+                <section class="config-group island-section">
+                  <div class="group-title">连接与过滤</div>
+                  <div class="segmented segmented--two">
+                    <button type="button" :class="{ active: islandSplit.connectivity === 4 }" @click="islandSplit.connectivity = 4">4 邻接</button>
+                    <button type="button" :class="{ active: islandSplit.connectivity === 8 }" @click="islandSplit.connectivity = 8">8 邻接</button>
+                  </div>
+                  <div class="cfg-field is-wide stacked">
+                    <span>过滤零散像素 <i>{{ islandSplit.minArea }}</i></span>
+                    <kit-slider :model-value="islandSplit.minArea" min="0" max="50" step="1" @update:model-value="islandSplit.minArea = $event"></kit-slider>
+                  </div>
+                </section>
+
+                <section class="config-group island-section">
+                  <div class="group-title">画布设置</div>
+                  <CanvasSettings :canvas="islandCanvas" :grid="islandGrid" @update-canvas="updateIslandCanvas" @update-grid="updateIslandGrid" />
+                </section>
+              </div>
 
               <section v-else class="config-group">
                 <div class="group-title">画布设置</div>
@@ -489,9 +507,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import CanvasStageLite from './CanvasStageLite.vue'
 import CanvasSettings from './CanvasSettings.vue'
 import CleanupExport from './CleanupExport.vue'
-import IslandOverlay from './IslandOverlay.vue'
 import { clamp, decodeDataUrl } from '../hooks/useImageUtils'
-import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels } from '../hooks/usePixelProcessing'
+import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels, tintedDataUrl } from '../hooks/usePixelProcessing'
 
 const props = defineProps({ images: { type: Array, required: true } })
 const emit = defineEmits(['close', 'assets'])
@@ -500,6 +517,7 @@ const step = ref(1)
 const islandSeed = ref(1)
 const islandOpacity = ref(1)
 const cleanupMode = ref('edit')
+const islandSplit = reactive({ ...SPLIT_DEFAULTS, bgOpacity: 1 })
 const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
 const pixelResult = ref(null)
@@ -522,7 +540,7 @@ const cleanBaseUrl = ref('')
 const cleanedUrl = ref('')
 const cleanKey = ref(0)
 const cleanBrush = reactive({ size: 3, color: '#ffffff', mode: 'paint', tolerance: 32 })
-const cleanCanvas = reactive({ background: '#000000', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
+const cleanCanvas = reactive({ background: '#ffffff', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
 const cleanGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
 const islandCanvas = reactive({ background: '#000000', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
 const islandGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
@@ -559,7 +577,33 @@ const firstImageName = computed(() => props.images[0]?.name || '未命名图片'
 const parts = computed(() => splitResult.value?.parts || [])
 const busy = computed(() => pixelPending.value || splitPending.value)
 const cleanSource = computed(() => cleanBaseUrl.value || pixelResult.value?.dataUrl || '')
-const islandSource = computed(() => cleanExportSource.value)
+const islandPreview = ref('')
+let islandTimer = 0
+let islandToken = 0
+const updateIslandSource = async () => {
+  if (cleanupMode.value !== 'island') return
+  const token = ++islandToken
+  try {
+    const source = cleanExportSource.value
+    if (!source) return
+    const result = await tintedDataUrl(source, { ...islandSplit, seed: islandSeed.value, opacity: islandOpacity.value })
+    if (token === islandToken) islandPreview.value = result
+  } catch {
+    if (token === islandToken) islandPreview.value = ''
+  }
+}
+const scheduleIslandPreview = () => {
+  window.clearTimeout(islandTimer)
+  islandTimer = window.setTimeout(updateIslandSource, 160)
+}
+watch(cleanupMode, value => {
+  if (value === 'island') scheduleIslandPreview()
+  else islandPreview.value = ''
+})
+watch([islandSeed, islandOpacity, islandSplit], scheduleIslandPreview, { deep: true })
+watch([cleanHistory.canUndo, cleanHistory.canRedo], () => {
+  if (cleanupMode.value === 'island') scheduleIslandPreview()
+})
 const cleanExportSource = computed(() => paintRef.value?.getDataUrl() || cleanSource.value)
 const cleanDirty = computed(() => cleanHistory.canUndo || cleanHistory.canRedo)
 const zoomLabel = computed(() => `${Math.round(view.value.scale * 100)}%`)
@@ -616,11 +660,12 @@ const scrollPartIntoView = id => {
 }
 const isSelectionMode = computed(() => cleanBrush.mode.startsWith('select-'))
 const modeBadgeText = computed(() => {
-  if (cleanBrush.mode === 'erase') return '擦除'
-  if (cleanBrush.mode === 'select-rect') return '矩形选区'
-  if (cleanBrush.mode === 'select-wand') return '魔棒选区'
-  if (cleanBrush.mode === 'picker') return '吸管'
-  return '绘制'
+  const prefix = cleanupMode.value === 'island' ? '孤岛 · ' : ''
+  if (cleanBrush.mode === 'erase') return `${prefix}擦除`
+  if (cleanBrush.mode === 'select-rect') return `${prefix}矩形选区`
+  if (cleanBrush.mode === 'select-wand') return `${prefix}魔棒选区`
+  if (cleanBrush.mode === 'picker') return `${prefix}吸管`
+  return `${prefix}绘制`
 })
 const brushTipText = computed(() => {
   if (cleanBrush.mode === 'select-rect') return '拖拽框选 · Shift 加选 / Ctrl 减选'
@@ -844,8 +889,10 @@ const applyIslandCleanup = async () => {
   const source = paintRef.value?.getDataUrl() || cleanSource.value
   if (!source) return
   try {
-    const result = await splitPixels(source, { ...splitConfig, splitIslands: false, seed: islandSeed.value, opacity: islandOpacity.value })
+    const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1 })
     await paintRef.value?.replaceSource(result.dataUrl)
+    await nextTick()
+    scheduleIslandPreview()
   } catch (reason) {
     error.value = reason?.message || '背景剔除失败'
   }
@@ -1208,6 +1255,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(pixelTimer)
+  clearTimeout(islandTimer)
   previewObserver?.disconnect()
   window.removeEventListener('keydown', handleStudioKey)
   window.removeEventListener('keyup', handleStudioKeyUp)
@@ -1273,11 +1321,24 @@ onBeforeUnmount(() => {
 }
  .compare{height:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0}
 .clean-stage{position:relative;height:100%;min-height:0;display:flex}
-.clean-island-overlay{position:absolute;inset:0;z-index:5;pointer-events:none;image-rendering:pixelated}
+.clean-mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:8px 0 10px;padding:3px;border-radius:7px;background:#efebe2;border:1px solid #e2ddd1}
+.clean-mode-switch button{display:flex;align-items:center;justify-content:center;gap:4px;height:26px;border-radius:5px;font-size:10px;color:#777267}
+.clean-mode-switch button .material-symbols-outlined{font-size:13px}
+.clean-mode-switch button kbd{font:8px var(--font-mono);color:#9c9588;padding:0 3px;border-radius:3px;background:rgba(0,0,0,.05)}
+.clean-mode-switch button.active{background:#fff;color:var(--primary,#15171a);box-shadow:0 1px 3px rgba(40,36,26,.12)}
+.clean-mode-switch button.active kbd{background:rgba(201,247,90,.35);color:#58691f}
 .island-actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.island-actions.is-highlight{padding:8px;border-radius:6px;background:rgba(201,247,90,.12);border:1px solid rgba(201,247,90,.4)}
-.island-panel{background:rgba(201,247,90,.08);border-radius:6px;padding:8px}
-.island-mode-backdrop{position:absolute;inset:0;z-index:2;pointer-events:none;background:rgba(8,10,14,.72)}
+.island-config-panel{margin-top:8px;padding:8px;border:1px solid #b7d36a;border-radius:8px;background:#f5f9ea;box-shadow:0 0 0 1px rgba(183,211,106,.18) inset}
+.island-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 2px 8px;border-bottom:1px solid #dfe9c6;margin-bottom:4px}
+.island-panel-copy{display:flex;flex-direction:column;gap:1px}
+.island-panel-copy b{font-size:11px;font-weight:600;color:#44571a}
+.island-panel-copy span{font-size:8px;color:#8a966a}
+.island-panel-actions{display:flex;align-items:center;gap:5px}
+.island-panel-actions .primary-btn,.island-panel-actions .ghost-btn{height:24px;padding:0 10px;font-size:9px}
+.island-section{background:transparent;border:0;border-radius:0;padding:7px 2px}
+.island-section + .island-section{border-top:1px dashed #dfe9c6}
+.island-section .group-title{color:#4f641d;font-weight:600}
+.island-note{margin:1px 0 6px;font-size:8px;color:#8a956d;line-height:1.4}
 .hover-color-panel{
   position:absolute;right:10px;top:10px;z-index:8;
   display:flex;align-items:center;gap:7px;

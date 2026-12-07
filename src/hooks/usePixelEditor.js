@@ -45,7 +45,7 @@ export const usePixelEditor=(options={})=>{
     canvas:{background:'#080b10',transparent:false,borderColor:'#c9f75a',borderWidth:2},
     gridStep:1,majorEvery:8,showGrid:true,snapMove:true,camera:{x:0,y:0,scale:3},
     grid:{smallVisible:false,smallColor:'#5b6470',smallOpacity:.12,largeVisible:true,largeColor:'#5b6470',largeOpacity:.26,largeEvery:8},
-    history:[],future:[],clipboard:null,palette:[],focusMode:false,frameVisible:true,selectionVisible:true,floating:null,pixelClipboardReady:false
+    history:[],future:[],clipboard:null,palette:[],focusMode:false,frameVisible:true,selectionVisible:true,floating:null,pixelClipboardReady:false,overlay:null
   })
   let nextId=1,drag=null,cameraAnimation=null,lastSnapshot=null,brushPointer=null,checkerPattern=null
   let stage=null,stageContext=null,stageResizeObserver=null,toastHandler=()=>{}
@@ -109,13 +109,17 @@ export const usePixelEditor=(options={})=>{
   const worldToScreen=(x,y)=>({x:(x-state.camera.x)*state.camera.scale+stage.clientWidth/2,y:(y-state.camera.y)*state.camera.scale+stage.clientHeight/2})
   const screenToWorld=(x,y)=>({x:(x-stage.clientWidth/2)/state.camera.scale+state.camera.x,y:(y-stage.clientHeight/2)/state.camera.scale+state.camera.y})
   const drawCanvasBackground=(target,width,height)=>{
-    if(!checkerPattern || checkerPattern.transparent !== state.canvas.transparent){
+    const background=state.canvas.background||'#ffffff'
+    const [red,green,blue]=hexToRgb(background)
+    const dark=(red+green+blue)/3<128
+    const key=`${state.canvas.transparent}:${dark}`
+    if(!checkerPattern || checkerPattern.key !== key){
       const tile=document.createElement('canvas');tile.width=16;tile.height=16
       const context=tile.getContext('2d')
-      context.fillStyle=state.canvas.transparent?'#3c4046':'#e4e1db';context.fillRect(0,0,16,16)
-      context.fillStyle=state.canvas.transparent?'#1c1f23':'#f8f6f1';context.fillRect(0,0,8,8);context.fillRect(8,8,8,8)
+      context.fillStyle=state.canvas.transparent?(dark?'#3c4046':'#e4e1db'):background;context.fillRect(0,0,16,16)
+      context.fillStyle=state.canvas.transparent?(dark?'#1c1f23':'#f8f6f1'):background;context.fillRect(0,0,8,8);context.fillRect(8,8,8,8)
       checkerPattern=target.createPattern(tile,'repeat')
-      checkerPattern.transparent=state.canvas.transparent
+      checkerPattern.key=key
     }
     target.fillStyle=checkerPattern;target.fillRect(0,0,width,height)
     if(!state.canvas.transparent)return
@@ -161,9 +165,17 @@ export const usePixelEditor=(options={})=>{
     const editingObject=state.editing==null?null:state.objects.find(item=>item.id===state.editing)
     for(const object of sorted){
       if(!object.bitmap){ensureObjectBitmap(object);continue}
+      if(state.overlay?.bitmap && editingObject && object.id===editingObject.id) continue
       const point=worldToScreen(object.x,object.y)
       stageContext.save();stageContext.imageSmoothingEnabled=false
       stageContext.drawImage(object.bitmap,point.x,point.y,Math.max(1,object.width*state.camera.scale),Math.max(1,object.height*state.camera.scale))
+      stageContext.restore()
+    }
+    if(state.overlay?.bitmap && editingObject){
+      const point=worldToScreen(editingObject.x,editingObject.y)
+      stageContext.save();stageContext.imageSmoothingEnabled=false
+      stageContext.globalAlpha=clamp(Number(state.overlay.opacity)||0,0,1)
+      stageContext.drawImage(state.overlay.bitmap,point.x,point.y,Math.max(1,editingObject.width*state.camera.scale),Math.max(1,editingObject.height*state.camera.scale))
       stageContext.restore()
     }
     if(state.floating){
@@ -497,6 +509,8 @@ export const usePixelEditor=(options={})=>{
   }
   const applyBrushColor=color=>{state.brush.color=color;state.brush.mode='paint';refreshPalette();render(false)}
   const applyBrushSize=value=>{state.brush.size=clamp(Math.round(Number(value)||1),1,32);render(false)}
+  const setOverlay=(bitmap,opacity=1)=>{state.overlay=bitmap?{bitmap,opacity:clamp(Number(opacity)||0,0,1)}:null;render(false)}
+  const clearOverlay=()=>{state.overlay=null;render(false)}
   const applyWandTolerance=value=>{state.brush.tolerance=clamp(Math.round(Number(value)||0),0,255);render(false)}
   const toggleBrushMode=()=>{state.brush.mode=state.brush.mode==='erase'?'paint':'erase';render(false)}
   const cycleSelectionMode=()=>{state.brush.mode=state.brush.mode==='select-rect'?'select-wand':'select-rect';render(false)}
@@ -1094,6 +1108,8 @@ export const usePixelEditor=(options={})=>{
     setBrushColor,
     applyBrushColor,
     applyBrushSize,
+    setOverlay,
+    clearOverlay,
     applyWandTolerance,
     toggleBrushMode,
     cycleSelectionMode,
