@@ -75,6 +75,7 @@
               @update:brush-size="cleanBrush.size = $event"
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
               @history="Object.assign(cleanHistory, $event)"
+              @selection-change="handleCleanSelectionChange"
             />
             <div class="hover-color-panel">
               <span class="hover-swatch" :style="{ background: paintRef?.hoverColor || 'transparent' }"></span>
@@ -590,13 +591,17 @@ const cleanSource = computed(() => cleanBaseUrl.value || pixelResult.value?.data
 const islandPreview = ref('')
 let islandTimer = 0
 let islandToken = 0
+const currentProtectionMask = () => {
+  const selection = paintRef.value?.getSelectionMask?.()
+  return selection?.mask?.length ? selection.mask : null
+}
 const updateIslandSource = async () => {
   if (cleanupMode.value !== 'island') return
   const token = ++islandToken
   try {
     const source = cleanExportSource.value
     if (!source) return
-    const result = await tintedDataUrl(source, { ...islandSplit, seed: islandSeed.value, opacity: islandOpacity.value })
+    const result = await tintedDataUrl(source, { ...islandSplit, seed: islandSeed.value, opacity: islandOpacity.value, protectMask: currentProtectionMask() })
     if (token === islandToken) islandPreview.value = result
   } catch {
     if (token === islandToken) islandPreview.value = ''
@@ -605,6 +610,9 @@ const updateIslandSource = async () => {
 const scheduleIslandPreview = () => {
   window.clearTimeout(islandTimer)
   islandTimer = window.setTimeout(updateIslandSource, 160)
+}
+const handleCleanSelectionChange = () => {
+  if (cleanupMode.value === 'island') scheduleIslandPreview()
 }
 watch(cleanupMode, value => {
   if (value === 'island') scheduleIslandPreview()
@@ -900,7 +908,7 @@ const applyIslandCleanup = async () => {
   if (!source) return
   islandBusy.value = true
   try {
-    const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1 })
+    const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1, protectMask: currentProtectionMask() })
     await paintRef.value?.replaceSource(result.dataUrl)
     await nextTick()
     scheduleIslandPreview()

@@ -1057,6 +1057,7 @@ export const usePixelEditor=(options={})=>{
     get brush(){return state.brush},
     get hasSelection(){return state.selection.count>0},
     get selectionCount(){return state.selection.count},
+    get selection(){return state.selection},
     get brushCursor(){return state.brushCursor},
     get hoverColor(){return state.hoverColor},
     get canvas(){return state.canvas},

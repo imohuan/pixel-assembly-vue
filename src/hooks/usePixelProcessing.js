@@ -533,7 +533,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
   }
 }
 
-const removeEdgeBackground = (data, width, height, tolerance) => {
+const removeEdgeBackground = (data, width, height, tolerance, protectMask = null) => {
   const samples = [
     data[0], data[1], data[2],
     data[(width - 1) * 4], data[(width - 1) * 4 + 1], data[(width - 1) * 4 + 2],
@@ -559,6 +559,10 @@ const removeEdgeBackground = (data, width, height, tolerance) => {
   }
   while (stack.length) {
     const pixel = stack.pop()
+    if (protectMask?.[pixel]) {
+      seen[pixel] = 1
+      continue
+    }
     if (seen[pixel] || !near(pixel)) continue
     seen[pixel] = 1
     data[pixel * 4 + 3] = 0
@@ -571,7 +575,7 @@ const removeEdgeBackground = (data, width, height, tolerance) => {
   }
 }
 
-const removeEdgeBackgroundSmart = (data, width, height, tolerance) => {
+const removeEdgeBackgroundSmart = (data, width, height, tolerance, protectMask = null) => {
   const total = width * height
   const samples = [
     data[0], data[1], data[2],
@@ -600,6 +604,11 @@ const removeEdgeBackgroundSmart = (data, width, height, tolerance) => {
     }
     broad[index] = closeToSample(offset, tolerance) ? 1 : 0
     strict[index] = closeToSample(offset, strictTolerance) ? 1 : 0
+  }
+  if (protectMask) {
+    for (let index = 0; index < total; index += 1) {
+      if (protectMask[index]) protect[index] = 1
+    }
   }
 
   for (let y = 0; y < height; y += 1) {
@@ -897,6 +906,7 @@ const tintedCanvas = (data, width, height, components, seed = 1, opacity = null)
 
 export const tintedDataUrl = async (dataUrl, input = {}) => {
   const config = normalizeSplitConfig(input)
+  const protectMask = input.protectMask instanceof Uint8Array ? input.protectMask : null
   const source = await decodeDataUrl(dataUrl)
   try {
     const width = source.width || source.naturalWidth || 0
@@ -915,8 +925,8 @@ export const tintedDataUrl = async (dataUrl, input = {}) => {
     const smartEdge = config.removeBg === 'smart'
     const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
     let background = null
-    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance), config.bgOpacity)
-    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance), config.bgOpacity)
+    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance, protectMask), config.bgOpacity)
+    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance, protectMask), config.bgOpacity)
     const components = splitComponents(data, width, height, config.connectivity)
       .filter(component => component.pixels.length >= config.minArea)
     if (background) restoreRemovedBackground(data, background.original, background.removed, config.bgOpacity)
@@ -928,6 +938,7 @@ export const tintedDataUrl = async (dataUrl, input = {}) => {
 
 export const splitPixels = async (dataUrl, input = {}) => {
   const config = normalizeSplitConfig(input)
+  const protectMask = input.protectMask instanceof Uint8Array ? input.protectMask : null
   const source = await decodeDataUrl(dataUrl)
   try {
     const width = source.width || source.naturalWidth || 0
@@ -949,8 +960,8 @@ export const splitPixels = async (dataUrl, input = {}) => {
     const smartEdge = config.removeBg === 'smart'
     const autoEdge = config.removeBg === 'edge' || (config.removeBg === 'auto' && transparent / (width * height) < .01)
     let background = null
-    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance), config.bgOpacity)
-    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance), config.bgOpacity)
+    if (smartEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackgroundSmart(data, width, height, config.tolerance, protectMask), config.bgOpacity)
+    else if (autoEdge) background = removeBackgroundWithOpacity(data, width, height, () => removeEdgeBackground(data, width, height, config.tolerance, protectMask), config.bgOpacity)
 
     let components = config.splitIslands
       ? splitComponents(data, width, height, config.connectivity)

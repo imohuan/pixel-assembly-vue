@@ -40,7 +40,7 @@ const props = defineProps({
   overlayOpacity: { type: Number, default: 1 }
 })
 
-const emit = defineEmits(['update:brushSize', 'pick-color', 'history'])
+const emit = defineEmits(['update:brushSize', 'pick-color', 'history', 'selection-change'])
 
 const editor = usePixelEditor({
   canvasMode: true,
@@ -84,6 +84,7 @@ const loadSource = async () => {
 const loadSourceFromUrl = async (source, token, options = {}) => {
   if (!source || !stageRef.value) return
   const previousCamera = options.preserveView ? { ...editor.state.camera } : null
+  const previousSelection = options.preserveSelection ? editor.selection : null
   editor.state.objects.splice(0)
   editor.state.selectedIds.splice(0)
   editor.state.selected = null
@@ -110,6 +111,9 @@ const loadSourceFromUrl = async (source, token, options = {}) => {
     const object = editor.objects[0]
     if (object) {
       editor.enterEdit(object.id)
+      if (previousSelection?.mask && previousSelection.width === object.width && previousSelection.height === object.height) {
+        editor.state.selection = previousSelection
+      }
       if (previousCamera) {
         Object.assign(editor.state.camera, previousCamera)
         editor.render(false)
@@ -153,6 +157,7 @@ watch(() => props.overlaySrc, async source => {
 }, { immediate: true })
 watch(() => [editor.canUndo, editor.canRedo], emitHistory)
 watch(() => editor.editing, () => emitHistory())
+watch(() => editor.selection, () => emit('selection-change'))
 
 onMounted(() => {
   if (stageRef.value && !bound) {
@@ -170,12 +175,21 @@ onBeforeUnmount(() => {
 const undo = () => editor.undo()
 const redo = () => editor.redo()
 const reset = () => loadSource()
-const replaceSource = value => loadSourceFromUrl(value, ++loadToken, { preserveView: true })
+const replaceSource = value => loadSourceFromUrl(value, ++loadToken, { preserveView: true, preserveSelection: true })
 const exportDataUrl = () => {
   editor.exitEdit()
   return editor.objects[0]?.dataUrl || ''
 }
 const getDataUrl = () => editor.objects[0]?.dataUrl || ''
+const getSelectionMask = () => {
+  const selection = editor.selection
+  if (!selection?.mask?.length) return null
+  return {
+    mask: new Uint8Array(selection.mask),
+    width: selection.width,
+    height: selection.height
+  }
+}
 const deleteSelection = () => editor.deleteSelectionPixels()
 const fillSelection = () => editor.fillSelection(props.brushColor)
 const clearSelection = () => editor.clearSelection()
@@ -195,6 +209,7 @@ defineExpose({
   focusWorldRect,
   exportDataUrl,
   getDataUrl,
+  getSelectionMask,
   deleteSelection,
   fillSelection,
   clearSelection,
