@@ -1034,7 +1034,13 @@ const handleStudioKey = event => {
   }
   if (event.key.toLowerCase() === 'r') {
     event.preventDefault()
-    fitImage()
+    if (step.value === 2) paintRef.value?.fitView()
+    else fitImage()
+    return
+  }
+  if (event.key.toLowerCase() === 'f' && step.value === 2) {
+    event.preventDefault()
+    paintRef.value?.focusSelected()
     return
   }
   if (event.key.toLowerCase() === 'f' && step.value === 3 && focusedPart.value) {

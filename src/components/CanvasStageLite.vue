@@ -70,6 +70,7 @@ const fitView = () => {
 const focusWorldRect = rect => {
   if (rect) editor.fitRectWorld(rect)
 }
+const focusSelected = () => editor.focusSelected()
 
 const loadSource = async () => {
   const token = ++loadToken
@@ -153,6 +154,7 @@ defineExpose({
   redo,
   reset,
   fitView,
+  focusSelected,
   focusWorldRect,
   exportDataUrl,
   getDataUrl,
