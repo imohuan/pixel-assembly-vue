@@ -332,10 +332,6 @@
                   <button type="button" :class="{ active: splitConfig.connectivity === 4 }" @click="splitConfig.connectivity = 4">4 邻接</button>
                   <button type="button" :class="{ active: splitConfig.connectivity === 8 }" @click="splitConfig.connectivity = 8">8 邻接</button>
                 </div>
-                <div class="switch-row">
-                  <div><b>斜向连接</b><small>判定孤岛时，斜角像素也算相连</small></div>
-                  <kit-switch :model-value="splitConfig.connectivity === 8" @update:model-value="splitConfig.connectivity = $event ? 8 : 4"></kit-switch>
-                </div>
                 <div class="cfg-field is-wide stacked">
                   <span>过滤零散像素 <i>{{ splitConfig.minArea }}</i></span>
                   <kit-slider :model-value="splitConfig.minArea" min="0" max="50" step="1" @update:model-value="splitConfig.minArea = $event"></kit-slider>
