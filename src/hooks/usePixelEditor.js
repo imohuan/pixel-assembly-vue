@@ -48,6 +48,7 @@ export const usePixelEditor=(options={})=>{
     history:[],future:[],clipboard:null,palette:[],focusMode:false,frameVisible:true,selectionVisible:true,floating:null,pixelClipboardReady:false,overlay:null
   })
   let nextId=1,drag=null,cameraAnimation=null,lastSnapshot=null,brushPointer=null,checkerPattern=null
+  let overlayMaskCanvas=null,overlayMaskContext=null
   let stage=null,stageContext=null,stageResizeObserver=null,toastHandler=()=>{}
   let centerOnMount=false,suspendRender=false
   let pixelClipboard=null
@@ -157,6 +158,34 @@ export const usePixelEditor=(options={})=>{
     if(state.grid.smallVisible)drawLines(1,state.grid.smallColor,state.grid.smallOpacity,6,24)
     if(state.grid.largeVisible)drawLines(Math.max(1,Math.round(Number(state.grid.largeEvery))||8),state.grid.largeColor,state.grid.largeOpacity,12,80)
   }
+  const drawEditingOverlay=(object,point)=>{
+    const bitmap=state.overlay?.bitmap
+    const base=object.pixelCanvas||object.bitmap
+    if(!bitmap||!base)return
+    const width=bitmap.width||bitmap.naturalWidth||0
+    const height=bitmap.height||bitmap.naturalHeight||0
+    if(width!==object.width||height!==object.height)return
+    if(!overlayMaskCanvas){
+      overlayMaskCanvas=document.createElement('canvas')
+      overlayMaskContext=overlayMaskCanvas.getContext('2d')
+    }
+    if(overlayMaskCanvas.width!==width||overlayMaskCanvas.height!==height){
+      overlayMaskCanvas.width=width
+      overlayMaskCanvas.height=height
+    }
+    const context=overlayMaskContext
+    context.clearRect(0,0,width,height)
+    context.globalCompositeOperation='source-over'
+    context.drawImage(bitmap,0,0,width,height)
+    context.globalCompositeOperation='destination-in'
+    context.drawImage(base,0,0,width,height)
+    context.globalCompositeOperation='source-over'
+    stageContext.save()
+    stageContext.imageSmoothingEnabled=false
+    stageContext.globalAlpha=clamp(Number(state.overlay.opacity)||0,0,1)
+    stageContext.drawImage(overlayMaskCanvas,point.x,point.y,Math.max(1,object.width*state.camera.scale),Math.max(1,object.height*state.camera.scale))
+    stageContext.restore()
+  }
   const render=(syncPanels=true)=>{
     if(!stage||suspendRender)return
     fitStage()
@@ -167,7 +196,6 @@ export const usePixelEditor=(options={})=>{
     const editingObject=state.editing==null?null:state.objects.find(item=>item.id===state.editing)
     for(const object of sorted){
       if(!object.bitmap){ensureObjectBitmap(object);continue}
-      if(state.overlay?.bitmap && editingObject && object.id===editingObject.id) continue
       const point=worldToScreen(object.x,object.y)
       stageContext.save();stageContext.imageSmoothingEnabled=false
       stageContext.drawImage(object.bitmap,point.x,point.y,Math.max(1,object.width*state.camera.scale),Math.max(1,object.height*state.camera.scale))
@@ -175,10 +203,7 @@ export const usePixelEditor=(options={})=>{
     }
     if(state.overlay?.bitmap && editingObject){
       const point=worldToScreen(editingObject.x,editingObject.y)
-      stageContext.save();stageContext.imageSmoothingEnabled=false
-      stageContext.globalAlpha=clamp(Number(state.overlay.opacity)||0,0,1)
-      stageContext.drawImage(state.overlay.bitmap,point.x,point.y,Math.max(1,editingObject.width*state.camera.scale),Math.max(1,editingObject.height*state.camera.scale))
-      stageContext.restore()
+      drawEditingOverlay(editingObject,point)
     }
     if(state.floating){
       const floating=state.floating
@@ -528,12 +553,20 @@ export const usePixelEditor=(options={})=>{
   const stampBrush=(object,local)=>{
     const size=state.brush.size,half=Math.floor(size/2)
     const point={x:local.x,y:local.y}
+    if(state.brush.mode==='erase'){
+      const left=point.x-half,top=point.y-half
+      const x0=Math.max(0,left),y0=Math.max(0,top)
+      const x1=Math.min(object.width,left+size),y1=Math.min(object.height,top+size)
+      if(x1<=x0||y1<=y0)return null
+      object.pixelCtx.clearRect(x0,y0,x1-x0,y1-y0)
+      object.boundsData=null;refreshContentBounds(object)
+      return{local:{x:point.x,y:point.y},left:0,top:0,changed:true}
+    }
     const expansion=expandLayerToLocalRect(object,point.x-half,point.y-half,point.x-half+size,point.y-half+size)
     if(!expansion)return null
-    const context=object.pixelCtx,erase=state.brush.mode==='erase'
+    const context=object.pixelCtx
     const x=point.x-half-expansion.left,y=point.y-half-expansion.top
-    if(erase){context.clearRect(x,y,size,size)}
-    else{context.fillStyle=state.brush.color;context.fillRect(x,y,size,size)}
+    context.fillStyle=state.brush.color;context.fillRect(x,y,size,size)
     object.boundsData=null;refreshContentBounds(object)
     return{local:{x:point.x-expansion.left,y:point.y-expansion.top},left:expansion.left,top:expansion.top,changed:expansion.changed}
   }

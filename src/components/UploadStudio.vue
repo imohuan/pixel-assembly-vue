@@ -74,7 +74,7 @@
               :overlay-opacity="1"
               @update:brush-size="cleanBrush.size = $event"
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
-              @history="Object.assign(cleanHistory, $event)"
+              @history="handleCleanHistory"
               @selection-change="handleCleanSelectionChange"
             />
             <div class="hover-color-panel">
@@ -556,6 +556,7 @@ const cleanGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOp
 const islandCanvas = reactive({ background: '#000000', transparent: true, borderColor: '#c9f75a', borderWidth: 2 })
 const islandGrid = reactive({ smallVisible: false, smallColor: '#5b6470', smallOpacity: .12, largeVisible: false, largeColor: '#5b6470', largeOpacity: .26, largeEvery: 8 })
 const cleanHistory = reactive({ canUndo: false, canRedo: false })
+const cleanRevision = ref(0)
 const partFrame = reactive({ width: 2, color: '#c9f75a' })
 const downsampleOptions = [
   { label: '最近邻（最硬边）', value: 'nearest' },
@@ -611,6 +612,10 @@ const scheduleIslandPreview = () => {
   window.clearTimeout(islandTimer)
   islandTimer = window.setTimeout(updateIslandSource, 160)
 }
+const handleCleanHistory = event => {
+  Object.assign(cleanHistory, event)
+  cleanRevision.value += 1
+}
 const handleCleanSelectionChange = () => {
   if (cleanupMode.value === 'island') scheduleIslandPreview()
 }
@@ -619,7 +624,7 @@ watch(cleanupMode, value => {
   else islandPreview.value = ''
 })
 watch([islandSeed, islandOpacity, islandSplit], scheduleIslandPreview, { deep: true })
-watch([cleanHistory.canUndo, cleanHistory.canRedo], () => {
+watch(cleanRevision, () => {
   if (cleanupMode.value === 'island') scheduleIslandPreview()
 })
 const cleanExportSource = computed(() => paintRef.value?.getDataUrl() || cleanSource.value)
