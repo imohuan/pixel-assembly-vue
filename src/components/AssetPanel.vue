@@ -37,7 +37,6 @@
           @click="selectedId = asset.id"
           @dblclick="$emit('add-object', asset)"
           @keydown.f2.prevent="startRename(asset)"
-          @keydown.enter.prevent="$emit('add-object', asset)"
           @dragstart="event => startDrag(asset, event)"
         >
           <div class="asset-thumb-wrap">
@@ -46,11 +45,12 @@
           <div class="asset-copy">
             <kit-input
               v-if="editingId === asset.id"
+              :ref="element => setRenameInput(element)"
               v-model="renameValue"
               size="sm"
               @change="commitRename(asset)"
-              @keydown.enter="commitRename(asset)"
-              @keydown.esc="editingId = null"
+              @keydown.enter.stop.prevent="commitRename(asset)"
+              @keydown.esc.stop.prevent="editingId = null"
             ></kit-input>
             <strong v-else class="asset-name">{{ asset.name }}</strong>
             <span class="asset-meta">{{ asset.width }} × {{ asset.height }}</span>
@@ -71,7 +71,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 
 defineProps({
   assets: { type: Array, required: true },
@@ -80,13 +80,21 @@ defineProps({
 
 const emit = defineEmits(['select-files', 'load-samples', 'add-object', 'remove-asset', 'rename-asset', 'drag-asset'])
 const fileInput = ref(null)
+const renameInput = ref(null)
 const editingId = ref(null)
 const renameValue = ref('')
 const selectedId = ref(null)
 
-const startRename = asset => {
+const setRenameInput = element => {
+  renameInput.value = element
+}
+const startRename = async asset => {
   editingId.value = asset.id
   renameValue.value = asset.name
+  await nextTick()
+  const input = renameInput.value?.$el
+  input?.focus()
+  input?.select()
 }
 const commitRename = asset => {
   if (editingId.value === asset.id && renameValue.value.trim()) emit('rename-asset', asset, renameValue.value.trim())
