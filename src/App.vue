@@ -115,7 +115,8 @@ const reopenAssetInStudio = asset => {
     name: asset.name || 'image',
     dataUrl: asset.dataUrl,
     width: asset.width,
-    height: asset.height
+    height: asset.height,
+    fromLibrary: true
   }]
   uploadStatus.value = { visible: false, text: '', busy: false }
   uploadOpen.value = true

@@ -147,6 +147,9 @@
                 <p v-if="pixelConfig.algorithm === 'perfect' || pixelConfig.algorithm === 'perfectPython'" class="algorithm-note">
                   Perfect Pixel 适合已经是像素风格的图片；网格数和输出宽度设为 0 表示自动识别。
                 </p>
+                <p v-else-if="pixelConfig.algorithm === 'none'" class="algorithm-note">
+                  保持素材原始像素，不缩放、不采样、不量化，直接进入下一步。
+                </p>
               </section>
 
               <section v-if="pixelConfig.algorithm === 'standard'" class="config-group">
@@ -177,7 +180,7 @@
                 </div>
               </section>
 
-              <section v-else class="config-group">
+              <section v-else-if="pixelConfig.algorithm === 'perfect' || pixelConfig.algorithm === 'perfectPython'" class="config-group">
                 <div class="group-title">Perfect Pixel 参数</div>
                 <div class="cfg-field is-wide">
                   <span>采样方式</span>
@@ -200,7 +203,7 @@
                 </div>
               </section>
 
-              <section class="config-group">
+              <section v-if="pixelConfig.algorithm !== 'none'" class="config-group">
                 <div class="group-title">颜色</div>
                 <div class="field-grid">
                   <label class="cfg-field"><span>颜色数 <i>0=不限</i></span><input v-model.number="pixelConfig.colors" type="number" min="0" max="4096"></label>
@@ -222,7 +225,7 @@
                 </div>
               </section>
 
-              <section class="config-group">
+              <section v-if="pixelConfig.algorithm !== 'none'" class="config-group">
                 <div class="group-title">透明与清理</div>
                 <div class="field-grid">
                   <label class="cfg-field"><span>透明阈值</span><input v-model.number="pixelConfig.alphaKeep" type="number" min="0" max="255"></label>
@@ -233,7 +236,7 @@
                 </div>
               </section>
 
-              <section class="config-group">
+              <section v-if="pixelConfig.algorithm !== 'none'" class="config-group">
                 <div class="group-title">开关</div>
                 <div class="switch-row">
                   <div><b>裁掉四周空白</b><small>只裁透明边，不删内部像素</small></div>
@@ -529,7 +532,11 @@ const cleanNotice = ref('')
 const islandBusy = ref(false)
 const cleanupMode = ref('edit')
 const islandSplit = reactive({ ...SPLIT_DEFAULTS, bgOpacity: 0 })
-const pixelConfig = reactive({ ...PIXEL_DEFAULTS, ...PERFECT_PIXEL_PYTHON_DEFAULTS })
+const pixelConfig = reactive({
+  ...PIXEL_DEFAULTS,
+  ...PERFECT_PIXEL_PYTHON_DEFAULTS,
+  ...(props.images[0]?.fromLibrary ? { algorithm: 'none' } : {})
+})
 const splitConfig = reactive({ ...SPLIT_DEFAULTS })
 const pixelResult = ref(null)
 const splitResult = ref(null)
@@ -574,6 +581,7 @@ const paletteOptions = [
   { label: '灰度', value: 'grayscale' }
 ]
 const algorithmOptions = [
+  { label: '不处理（保持原样）', value: 'none' },
   { label: '标准像素化', value: 'standard' },
   { label: 'Perfect Pixel 网格检测', value: 'perfect' },
   { label: 'Perfect Pixel V2', value: 'perfectPython' }

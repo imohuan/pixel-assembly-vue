@@ -73,7 +73,7 @@ const number = (value, fallback = 0) => {
 const clampNumber = (value, min, max, fallback = 0) => clamp(number(value, fallback), min, max)
 
 export const normalizePixelConfig = (config = {}) => ({
-  algorithm: ['standard', 'perfect', 'perfectPython'].includes(config.algorithm) ? config.algorithm : PIXEL_DEFAULTS.algorithm,
+  algorithm: ['none', 'standard', 'perfect', 'perfectPython'].includes(config.algorithm) ? config.algorithm : PIXEL_DEFAULTS.algorithm,
   width: clamp(Math.round(number(config.width, PIXEL_DEFAULTS.width)), 1, 2048),
   height: clamp(Math.round(number(config.height, PIXEL_DEFAULTS.height)), 0, 2048),
   maxSide: clamp(Math.round(number(config.maxSide, PIXEL_DEFAULTS.maxSide)), 1, MAX_SIDE_LIMIT),
@@ -331,6 +331,40 @@ export const convertPixels = async (dataUrl, input = {}) => {
   const { image: source, sourceWidth, sourceHeight } = await cropImageSource(dataUrl)
   try {
     if (!sourceWidth || !sourceHeight) throw new Error('图片尺寸为空')
+    if (config.algorithm === 'none') {
+      const canvas = document.createElement('canvas')
+      canvas.width = sourceWidth
+      canvas.height = sourceHeight
+      const context = canvas.getContext('2d', { willReadFrequently: true })
+      context.imageSmoothingEnabled = false
+      context.clearRect(0, 0, sourceWidth, sourceHeight)
+      context.drawImage(source, 0, 0, sourceWidth, sourceHeight)
+      const imageData = context.getImageData(0, 0, sourceWidth, sourceHeight)
+      const colors = new Map()
+      let visiblePixels = 0
+      for (let index = 0; index < imageData.data.length; index += 4) {
+        if (imageData.data[index + 3] < 128) continue
+        visiblePixels += 1
+        const hex = colorHex(imageData.data[index], imageData.data[index + 1], imageData.data[index + 2])
+        colors.set(hex, (colors.get(hex) || 0) + 1)
+      }
+      const palette = [...colors.entries()].map(([color, count]) => ({ color, count })).sort((left, right) => right.count - left.count)
+      const dataUrl = canvas.toDataURL('image/png')
+      return {
+        sourceWidth,
+        sourceHeight,
+        width: sourceWidth,
+        height: sourceHeight,
+        dataUrl,
+        previewUrl: dataUrl,
+        exportWidth: sourceWidth,
+        exportHeight: sourceHeight,
+        colorCount: colors.size,
+        visiblePixels,
+        palette: palette.slice(0, 256),
+        config
+      }
+    }
     if (config.algorithm === 'perfect') {
       const workCanvas = document.createElement('canvas')
       workCanvas.width = sourceWidth
