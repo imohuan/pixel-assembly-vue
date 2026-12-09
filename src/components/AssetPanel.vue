@@ -57,7 +57,7 @@
           </div>
           <div class="asset-actions">
             <kit-icon-button icon="add" size="sm" title="添加到画布" @click.stop="$emit('add-object', asset)"></kit-icon-button>
-            <kit-icon-button icon="delete" size="sm" danger title="删除素材" @click.stop="$emit('remove-asset', asset.id)"></kit-icon-button>
+            <kit-icon-button icon="more_vert" size="sm" title="更多操作" @click.stop="openAssetMenu(asset, $event)"></kit-icon-button>
           </div>
         </div>
       </div>
@@ -67,26 +67,76 @@
       <kit-button size="sm" variant="outlined" icon="person" title="加载内置示例角色" @click="$emit('load-samples')">加载示例</kit-button>
       <span class="foot-hint"><kbd>F2</kbd> 重命名</span>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="menuAsset"
+        ref="menuRef"
+        class="asset-action-menu"
+        :style="{ left: `${menuPosition.x}px`, top: `${menuPosition.y}px` }"
+        @pointerdown.stop
+        @click.stop
+      >
+        <button type="button" @click="reopenAsset(menuAsset)">
+          <span class="material-symbols-outlined">refresh</span>
+          <span>重新处理</span>
+        </button>
+        <button type="button" @click="downloadAsset(menuAsset)">
+          <span class="material-symbols-outlined">download</span>
+          <span>下载</span>
+        </button>
+        <button type="button" @click="renameAsset(menuAsset)">
+          <span class="material-symbols-outlined">edit</span>
+          <span>重命名</span>
+        </button>
+        <span class="asset-menu-separator"></span>
+        <button type="button" class="is-danger" @click="removeAsset(menuAsset)">
+          <span class="material-symbols-outlined">delete</span>
+          <span>删除</span>
+        </button>
+      </div>
+    </Teleport>
   </aside>
 </template>
 
 <script setup>
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-defineProps({
+const props = defineProps({
   assets: { type: Array, required: true },
   uploadStatus: { type: Object, required: true }
 })
 
-const emit = defineEmits(['select-files', 'load-samples', 'add-object', 'remove-asset', 'rename-asset', 'drag-asset'])
+const emit = defineEmits(['select-files', 'load-samples', 'add-object', 'remove-asset', 'rename-asset', 'reopen-asset', 'drag-asset'])
 const fileInput = ref(null)
 const renameInput = ref(null)
+const menuRef = ref(null)
 const editingId = ref(null)
 const renameValue = ref('')
 const selectedId = ref(null)
+const menuId = ref(null)
+const menuPosition = ref({ x: 0, y: 0 })
+const menuAsset = computed(() => props.assets.find(asset => asset.id === menuId.value) || null)
 
 const setRenameInput = element => {
   renameInput.value = element
+}
+const closeMenu = () => {
+  menuId.value = null
+}
+const openAssetMenu = (asset, event) => {
+  if (menuId.value === asset.id) {
+    closeMenu()
+    return
+  }
+  const rect = event.currentTarget.getBoundingClientRect()
+  const width = 156
+  const height = 146
+  const x = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+  const top = rect.bottom + 6
+  const y = top + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : top
+  menuPosition.value = { x, y }
+  menuId.value = asset.id
 }
 const startRename = async asset => {
   editingId.value = asset.id
@@ -100,6 +150,30 @@ const commitRename = asset => {
   if (editingId.value === asset.id && renameValue.value.trim()) emit('rename-asset', asset, renameValue.value.trim())
   editingId.value = null
 }
+const renameAsset = asset => {
+  closeMenu()
+  startRename(asset)
+}
+const reopenAsset = asset => {
+  closeMenu()
+  emit('reopen-asset', asset)
+}
+const removeAsset = asset => {
+  closeMenu()
+  emit('remove-asset', asset.id)
+}
+const downloadAsset = asset => {
+  closeMenu()
+  const anchor = document.createElement('a')
+  const baseName = String(asset.name || 'asset')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .trim() || 'asset'
+  anchor.href = asset.dataUrl
+  anchor.download = `${baseName}.png`
+  anchor.click()
+  anchor.remove()
+}
 const handleFiles = event => {
   emit('select-files', event.target.files)
   event.target.value = ''
@@ -112,6 +186,25 @@ const startDrag = (asset, event) => {
   event.dataTransfer.effectAllowed = 'copy'
   emit('drag-asset', asset)
 }
+const handleDocumentPointerDown = event => {
+  if (!menuId.value || menuRef.value?.contains(event.target)) return
+  closeMenu()
+}
+const handleDocumentKeydown = event => {
+  if (event.key === 'Escape') closeMenu()
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  document.addEventListener('keydown', handleDocumentKeydown)
+  document.addEventListener('scroll', closeMenu, true)
+  window.addEventListener('resize', closeMenu)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
+  document.removeEventListener('scroll', closeMenu, true)
+  window.removeEventListener('resize', closeMenu)
+})
 </script>
 
 <style scoped>
@@ -208,6 +301,26 @@ const startDrag = (asset, event) => {
 .asset-meta{font-family:var(--font-mono);font-size:8px;color:#a29c90}
 .asset-actions{display:flex;align-items:center;gap:1px;opacity:0;transform:translateX(3px);transition:opacity var(--transition-fast),transform var(--transition-fast)}
 .asset-row:hover .asset-actions,.asset-row:focus-within .asset-actions,.asset-row.active .asset-actions{opacity:1;transform:translateX(0)}
+
+.asset-action-menu{
+  position:fixed;z-index:120;width:156px;padding:4px;
+  border:1px solid #ded8cc;border-radius:8px;
+  background:#fffefa;
+  box-shadow:0 16px 36px rgba(40,37,30,.16),0 2px 8px rgba(40,37,30,.08);
+}
+.asset-action-menu button{
+  width:100%;height:30px;padding:0 8px;
+  display:flex;align-items:center;gap:8px;
+  border:0;border-radius:5px;
+  background:transparent;color:#3f423c;
+  font-size:11px;text-align:left;
+}
+.asset-action-menu button:hover{background:#f2efe8}
+.asset-action-menu button.is-danger{color:#b6422b}
+.asset-action-menu button.is-danger:hover{background:#fbece7}
+.asset-action-menu .material-symbols-outlined{font-size:16px;color:#777267}
+.asset-action-menu button.is-danger .material-symbols-outlined{color:#c45a3d}
+.asset-menu-separator{display:block;height:1px;margin:3px 4px;background:#ebe6dc}
 
 .panel-foot{
   flex-shrink:0;height:40px;padding:0 10px;

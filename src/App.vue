@@ -19,6 +19,7 @@
         @add-object="editor.addObject"
         @remove-asset="editor.removeAsset"
         @rename-asset="editor.renameAsset"
+        @reopen-asset="reopenAssetInStudio"
       />
 
       <StageWorkspace
@@ -108,6 +109,17 @@ const { openUploadDialog, closeUploadDialog } = useUploadPipeline({
 })
 
 const pickImages = () => imageFile.value?.click()
+const reopenAssetInStudio = asset => {
+  if (!asset?.dataUrl) return
+  uploadImages.value = [{
+    name: asset.name || 'image',
+    dataUrl: asset.dataUrl,
+    width: asset.width,
+    height: asset.height
+  }]
+  uploadStatus.value = { visible: false, text: '', busy: false }
+  uploadOpen.value = true
+}
 const loadTestUpload = async () => {
   const images = await loadUploadTestImages()
   if (!images.length) {
