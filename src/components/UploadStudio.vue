@@ -39,7 +39,7 @@
                 <span class="pane-zoom">{{ zoomLabel }}</span>
               </figcaption>
               <div class="pane-canvas" @wheel.prevent="zoom" @pointerdown="startPan" @pointermove="pan" @pointerup="endPan" @pointercancel="endPan">
-                <div class="view" :style="viewStyle"><img :src="sourceUrl" alt="原图" draggable="false"></div>
+                <div class="view" :style="viewStyle"><img class="pixelated" :src="sourceUrl" alt="原图" draggable="false"></div>
                 <span class="pane-hint">拖拽平移 · 滚轮缩放</span>
               </div>
             </figure>
