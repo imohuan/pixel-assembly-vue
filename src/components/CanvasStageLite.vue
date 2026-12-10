@@ -40,7 +40,7 @@ const props = defineProps({
   overlayOpacity: { type: Number, default: 1 }
 })
 
-const emit = defineEmits(['update:brushSize', 'pick-color', 'history', 'selection-change'])
+const emit = defineEmits(['update:brushSize', 'pick-color', 'history', 'selection-change', 'content-change'])
 
 const editor = usePixelEditor({
   canvasMode: true,
@@ -158,6 +158,7 @@ watch(() => props.overlaySrc, async source => {
 watch(() => [editor.canUndo, editor.canRedo], emitHistory)
 watch(() => editor.editing, () => emitHistory())
 watch(() => editor.selection, () => emit('selection-change'))
+watch(() => editor.objects[0]?.dataUrl, () => emit('content-change'))
 
 onMounted(() => {
   if (stageRef.value && !bound) {
@@ -181,6 +182,11 @@ const exportDataUrl = () => {
   return editor.objects[0]?.dataUrl || ''
 }
 const getDataUrl = () => editor.objects[0]?.dataUrl || ''
+const getContentRect = () => editor.contentRect || null
+const getContentSize = () => {
+  const rect = editor.contentRect
+  return rect ? { width: Math.max(0, Math.round(rect.w)), height: Math.max(0, Math.round(rect.h)) } : { width: 0, height: 0 }
+}
 const getSelectionMask = () => {
   const selection = editor.selection
   if (!selection?.mask?.length) return null
@@ -209,6 +215,8 @@ defineExpose({
   focusWorldRect,
   exportDataUrl,
   getDataUrl,
+  getContentRect,
+  getContentSize,
   getSelectionMask,
   deleteSelection,
   fillSelection,

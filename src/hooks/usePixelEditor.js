@@ -1140,6 +1140,14 @@ export const usePixelEditor=(options={})=>{
     updateGridSettings,
     updateSnapMove,
     updateCanvas,
+    get contentRect(){
+      const object=state.objects[0]
+      if(!object)return null
+      if(object.contentBounds==null&&(object.pixelCanvas||object.bitmap))refreshContentBounds(object)
+      const content=object.contentBounds
+      if(!content||!content.w||!content.h)return null
+      return{x:content.x,y:content.y,w:content.w,h:content.h}
+    },
     render,
     setBrushColor,
     applyBrushColor,

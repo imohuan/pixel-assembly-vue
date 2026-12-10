@@ -5,11 +5,24 @@
       <small>{{ width }} × {{ height }} px</small>
     </div>
 
-    <button type="button" class="download-original" :disabled="!width || !height" @click="emit('download', { width, height })">
+    <button type="button" class="download-original" :disabled="!width || !height" @click="emit('download', { width, height, background: background })">
       <span class="material-symbols-outlined">download</span>
       下载原始图片
       <span class="btn-size">{{ originalFileSizeText }}</span>
     </button>
+
+    <div class="export-section">
+      <div class="export-label"><b>输出背景</b><span>导出时的底色</span></div>
+      <div class="bg-row">
+        <button type="button" :class="{ active: !backgroundEnabled }" @click="backgroundEnabled = false">透明</button>
+        <button type="button" :class="{ active: backgroundEnabled }" @click="backgroundEnabled = true">纯色</button>
+        <label class="bg-color" :class="{ 'is-off': !backgroundEnabled }" title="选择导出背景色">
+          <input v-model="backgroundColor" type="color" :disabled="!backgroundEnabled">
+          <span :style="{ background: backgroundColor }"></span>
+        </label>
+        <em>{{ backgroundEnabled ? backgroundColor.toUpperCase() : '无底色' }}</em>
+      </div>
+    </div>
 
     <div class="export-section">
       <div class="export-label"><b>倍数放大</b><span>上限 {{ MAX_SIDE }} px</span></div>
@@ -29,7 +42,7 @@
       </div>
     </div>
 
-    <button type="button" class="download-scaled" :disabled="!validSize || isSameSize" @click="emit('download', { width: exportWidth, height: exportHeight })">
+    <button type="button" class="download-scaled" :disabled="!validSize || isSameSize" @click="emit('download', { width: exportWidth, height: exportHeight, background: background })">
       <span class="material-symbols-outlined">open_in_new</span>
       {{ isSameSize ? '选择倍率或尺寸后下载' : `下载 ${exportWidth} × ${exportHeight}` }}
       <span v-if="!isSameSize" class="btn-size">{{ fileSizeText }}</span>
@@ -40,14 +53,15 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { decodeDataUrl } from '../hooks/useImageUtils'
+import { MAX_SIDE, clampSide, dataUrlByteSize, fitSize, formatBytes, renderExport, scaleSize } from '../hooks/cleanExport'
 
-const MAX_SIDE = 4080
 const BASE_MULTIPLIERS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128]
 
 const props = defineProps({
   width: { type: Number, default: 0 },
   height: { type: Number, default: 0 },
-  source: { type: String, default: '' }
+  source: { type: String, default: '' },
+  revision: { type: Number, default: 0 }
 })
 
 const emit = defineEmits(['download'])
@@ -55,6 +69,8 @@ const exportWidth = ref(props.width)
 const exportHeight = ref(props.height)
 const fileSize = ref(0)
 const measuring = ref(false)
+const backgroundEnabled = ref(false)
+const backgroundColor = ref('#ffffff')
 let sizeTimer = 0
 let sizeToken = 0
 
@@ -65,7 +81,7 @@ const maxMultiplier = computed(() => {
   return Math.floor(MAX_SIDE / Math.max(props.width, props.height))
 })
 const multipliers = computed(() => BASE_MULTIPLIERS.filter(value => value <= maxMultiplier.value))
-const originalFileSize = computed(() => props.source.startsWith('data:') ? dataUrlByteSize(props.source) : 0)
+const originalFileSize = computed(() => dataUrlByteSize(props.source))
 const originalFileSizeText = computed(() => {
   if (!props.width || !props.height || !props.source) return ''
   return originalFileSize.value ? formatBytes(originalFileSize.value) : '—'
@@ -75,55 +91,33 @@ const fileSizeText = computed(() => {
   if (measuring.value) return '计算中…'
   return fileSize.value ? formatBytes(fileSize.value) : '—'
 })
+const background = computed(() => (backgroundEnabled.value ? backgroundColor.value : null))
 
 watch(() => [props.width, props.height], ([width, height]) => {
   exportWidth.value = width
   exportHeight.value = height
 })
-watch([() => props.source, exportWidth, exportHeight], scheduleMeasure, { immediate: true })
+watch([() => props.source, () => props.revision, exportWidth, exportHeight, background], scheduleMeasure, { immediate: true })
 
-const normalize = value => Math.max(1, Math.min(MAX_SIDE, Math.round(Number(value) || 1)))
 const applyMultiplier = value => {
-  const nextWidth = normalize(props.width * value)
-  const nextHeight = normalize(props.height * value)
-  if (Math.max(nextWidth, nextHeight) > MAX_SIDE) return
-  exportWidth.value = nextWidth
-  exportHeight.value = nextHeight
+  const next = scaleSize(props.width, props.height, value)
+  if (!next.valid) return
+  exportWidth.value = next.width
+  exportHeight.value = next.height
 }
-const isActiveMultiplier = value => exportWidth.value === Math.round(props.width * value) && exportHeight.value === Math.round(props.height * value)
-const fitWidth = value => {
-  const ratio = props.width / props.height
-  let nextWidth = normalize(value)
-  let nextHeight = normalize(nextWidth / ratio)
-  if (Math.max(nextWidth, nextHeight) > MAX_SIDE) {
-    nextHeight = MAX_SIDE
-    nextWidth = normalize(nextHeight * ratio)
-  }
-  exportWidth.value = nextWidth
-  exportHeight.value = nextHeight
+const isActiveMultiplier = value => {
+  const next = scaleSize(props.width, props.height, value)
+  return next.valid && exportWidth.value === next.width && exportHeight.value === next.height
 }
-const fitHeight = value => {
-  const ratio = props.width / props.height
-  let nextHeight = normalize(value)
-  let nextWidth = normalize(nextHeight * ratio)
-  if (Math.max(nextWidth, nextHeight) > MAX_SIDE) {
-    nextWidth = MAX_SIDE
-    nextHeight = normalize(nextWidth / ratio)
-  }
-  exportWidth.value = nextWidth
-  exportHeight.value = nextHeight
+const setWidth = value => {
+  const next = fitSize(props.width, props.height, clampSide(value), 'width')
+  exportWidth.value = next.width
+  exportHeight.value = next.height
 }
-const setWidth = value => fitWidth(value)
-const setHeight = value => fitHeight(value)
-const formatBytes = value => {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-  return `${(value / 1024 / 1024).toFixed(2)} MB`
-}
-const dataUrlByteSize = value => {
-  const encoded = value.split(',', 2)[1] || ''
-  const padding = (encoded.match(/=*$/) || [''])[0].length
-  return Math.max(0, Math.floor(encoded.length * 3 / 4) - padding)
+const setHeight = value => {
+  const next = fitSize(props.width, props.height, clampSide(value), 'height')
+  exportWidth.value = next.width
+  exportHeight.value = next.height
 }
 const measureFileSize = async token => {
   if (!validSize.value) {
@@ -133,19 +127,13 @@ const measureFileSize = async token => {
   }
   measuring.value = true
   try {
-    if (exportWidth.value === props.width && exportHeight.value === props.height && props.source.startsWith('data:')) {
+    if (exportWidth.value === props.width && exportHeight.value === props.height && !background.value && props.source.startsWith('data:')) {
       fileSize.value = dataUrlByteSize(props.source)
       return
     }
     const source = await decodeDataUrl(props.source)
     if (token !== sizeToken) return
-    const canvas = document.createElement('canvas')
-    canvas.width = exportWidth.value
-    canvas.height = exportHeight.value
-    const context = canvas.getContext('2d')
-    context.imageSmoothingEnabled = false
-    context.clearRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    const canvas = renderExport(source, { width: exportWidth.value, height: exportHeight.value, background: background.value })
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
     if (token === sizeToken) fileSize.value = blob?.size || 0
   } catch {
@@ -188,5 +176,15 @@ function scheduleMeasure() {
 .size-row em{flex-shrink:0}
 .btn-size{font-family:var(--font-mono);font-size:8px;font-weight:500;color:#8d877a}
 .download-scaled .btn-size{color:#657c28}
+.bg-row{display:flex;align-items:center;gap:5px}
+.bg-row button{height:23px;padding:0 9px;border-radius:3px;border:1px solid #ddd7cb;background:#fff;color:#6f736f;font-size:9px}
+.bg-row button:hover{border-color:#cfc7b7;background:#f6f2e9}
+.bg-row button.active{border-color:rgba(143,195,39,.7);background:#f2fbdf;color:#42520f}
+.bg-color{position:relative;width:23px;height:23px;flex-shrink:0;border-radius:3px;border:1px solid #ddd7cb;overflow:hidden;cursor:pointer}
+.bg-color.is-off{opacity:.4;cursor:not-allowed}
+.bg-color input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;opacity:0;cursor:pointer}
+.bg-color input:disabled{cursor:not-allowed}
+.bg-color span{display:block;width:100%;height:100%}
+.bg-row em{font-family:var(--font-mono);font-size:8px;font-style:normal;color:#a29b8e}
 .export-empty{margin:0;padding:5px 7px;border-radius:4px;background:#f3f0e9;font-size:8px;color:#9f988b}
 </style>

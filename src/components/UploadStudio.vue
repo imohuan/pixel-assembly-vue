@@ -76,6 +76,7 @@
               @pick-color="color => { cleanBrush.color = color; cleanBrush.mode = 'paint' }"
               @history="handleCleanHistory"
               @selection-change="handleCleanSelectionChange"
+              @content-change="handleCleanContentChange"
             />
             <div class="hover-color-panel">
               <span class="hover-swatch" :style="{ background: paintRef?.hoverColor || 'transparent' }"></span>
@@ -265,7 +266,7 @@
                     <b>{{ modeBadgeText }}</b>
                     <span :class="{ 'is-notice': cleanNotice }">{{ cleanNotice || (cleanDirty ? '已修改' : '未修改') }}</span>
                   </div>
-                  <span class="clean-count">{{ pixelResult?.width || 0 }} × {{ pixelResult?.height || 0 }}</span>
+                  <span class="clean-count">{{ cleanSize.width }} × {{ cleanSize.height }}</span>
                 </div>
                 <div class="clean-mode-switch">
                   <button type="button" :class="{ active: cleanupMode === 'edit' }" @click="cleanupMode = 'edit'">
@@ -387,7 +388,7 @@
                 <CanvasSettings :canvas="cleanCanvas" :grid="cleanGrid" @update-canvas="updateCleanCanvas" @update-grid="updateCleanGrid" />
               </section>
               <section v-if="cleanupMode === 'edit'" class="config-group">
-                <CleanupExport :width="pixelResult?.width || 0" :height="pixelResult?.height || 0" :source="cleanExportSource" @download="downloadCleanImage" />
+                <CleanupExport :width="cleanSize.width" :height="cleanSize.height" :source="cleanExportSource" :revision="cleanRevision" @download="downloadCleanImage" />
               </section>
             </template>
 
@@ -519,6 +520,7 @@ import CanvasStageLite from './CanvasStageLite.vue'
 import CanvasSettings from './CanvasSettings.vue'
 import CleanupExport from './CleanupExport.vue'
 import { clamp, decodeDataUrl } from '../hooks/useImageUtils'
+import { cropToContent, renderExport } from '../hooks/cleanExport'
 import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels, tintedDataUrl } from '../hooks/usePixelProcessing'
 
 const props = defineProps({ images: { type: Array, required: true } })
@@ -623,8 +625,13 @@ const scheduleIslandPreview = () => {
 const handleCleanHistory = event => {
   Object.assign(cleanHistory, event)
   cleanRevision.value += 1
+  measureCleanSize()
 }
 const handleCleanSelectionChange = () => {
+  if (cleanupMode.value === 'island') scheduleIslandPreview()
+}
+const handleCleanContentChange = () => {
+  measureCleanSize()
   if (cleanupMode.value === 'island') scheduleIslandPreview()
 }
 watch(cleanupMode, value => {
@@ -636,6 +643,15 @@ watch(cleanRevision, () => {
   if (cleanupMode.value === 'island') scheduleIslandPreview()
 })
 const cleanExportSource = computed(() => paintRef.value?.getDataUrl() || cleanSource.value)
+const cleanSize = ref({ width: 0, height: 0 })
+const measureCleanSize = () => {
+  const size = paintRef.value?.getContentSize?.()
+  if (size?.width && size?.height) {
+    cleanSize.value = { width: size.width, height: size.height }
+    return
+  }
+  cleanSize.value = { width: pixelResult.value?.width || 0, height: pixelResult.value?.height || 0 }
+}
 const cleanDirty = computed(() => cleanHistory.canUndo || cleanHistory.canRedo)
 const zoomLabel = computed(() => `${Math.round(view.value.scale * 100)}%`)
 const zoomPercent = computed(() => Math.round(Number(view.value?.scale || 1) * 100))
@@ -911,6 +927,7 @@ const resetSplitConfig = () => {
 
 const resetClean = () => {
   paintRef.value?.reset()
+  window.setTimeout(measureCleanSize, 0)
 }
 const updateCleanCanvas = patch => Object.assign(cleanCanvas, patch)
 const updateCleanGrid = patch => Object.assign(cleanGrid, patch)
@@ -924,6 +941,7 @@ const applyIslandCleanup = async () => {
     const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1, protectMask: currentProtectionMask() })
     await paintRef.value?.replaceSource(result.dataUrl)
     await nextTick()
+    measureCleanSize()
     scheduleIslandPreview()
     islandNotice.value = '背景已处理，点击右上角“应用”保存'
   } catch (reason) {
@@ -940,38 +958,30 @@ const applyIsland = () => {
   cleanNotice.value = '已应用到画布'
   window.setTimeout(() => { cleanNotice.value = '' }, 2200)
   cleanupMode.value = 'edit'
+  window.setTimeout(measureCleanSize, 0)
 }
 const discardIsland = () => {
   paintRef.value?.reset()
   cleanupMode.value = 'edit'
 }
-const downloadCleanImage = async ({ width, height }) => {
-  const sourceWidth = Number(pixelResult.value?.width) || 0
-  const sourceHeight = Number(pixelResult.value?.height) || 0
+const downloadCleanImage = async ({ width, height, background = null }) => {
+  const sourceWidth = Number(cleanSize.value?.width) || 0
+  const sourceHeight = Number(cleanSize.value?.height) || 0
   if (!sourceWidth || !sourceHeight || !width || !height) return
   const dataUrl = paintRef.value?.getDataUrl() || cleanSource.value
   if (!dataUrl) return
   const baseName = (props.images[0]?.name || 'pixel').replace(/\.[^.]+$/, '')
   const sameSize = width === sourceWidth && height === sourceHeight
-  const fileName = sameSize
+  const fileName = sameSize && !background
     ? `${baseName}-pixel.png`
     : `${baseName}-pixel-${width}x${height}.png`
-  if (sameSize) {
-    const link = document.createElement('a')
-    link.href = dataUrl
-    link.download = fileName
-    link.click()
-    link.remove()
-    return
-  }
   const source = await decodeDataUrl(dataUrl)
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')
-  context.imageSmoothingEnabled = false
-  context.clearRect(0, 0, width, height)
-  context.drawImage(source, 0, 0, width, height)
+  const rect = paintRef.value?.getContentRect?.()
+  const cropped = rect
+    ? cropToContent(source, { bounds: { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) } })
+    : cropToContent(source)
+  if (!cropped) return
+  const canvas = renderExport(cropped, { width, height, background })
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
   if (!blob) return
   const url = URL.createObjectURL(blob)
@@ -1000,6 +1010,8 @@ const goStep = async nextStep => {
     cleanHistory.canUndo = false
     cleanHistory.canRedo = false
     view.value = { x: 0, y: 0, scale: 1 }
+    await nextTick()
+    window.setTimeout(measureCleanSize, 0)
     return
   }
   if (nextStep === 3) {
