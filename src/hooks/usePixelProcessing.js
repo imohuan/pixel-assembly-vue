@@ -1,6 +1,17 @@
 import { clamp, decodeDataUrl } from './useImageUtils'
 import { perfectPixelFromImageData } from './usePerfectPixel'
 import { perfectPixelPythonFromImageData } from './usePerfectPixelPython'
+import { padToFullFrame, previewCanvasSize } from './fullFrame.js'
+import {
+  normalizeRect,
+  rectEdgeColors,
+  removeRectEdgeBackground,
+  restoreRectBackground,
+  splitRectComponents,
+  detectContentRect,
+  rectBorderBackground,
+  wholeRectComponent
+} from './islandRect.js'
 
 const MAX_SIDE_LIMIT = 4096
 const ISLAND_TINTS = [
@@ -33,8 +44,6 @@ export const PIXEL_DEFAULTS = Object.freeze({
   despeckle: 0,
   logoX: 0,
   logoY: 0,
-  trim: true,
-  trimPadding: false,
   keepAlphaColor: true,
   dither: false,
   previewScale: 4
@@ -93,8 +102,6 @@ export const normalizePixelConfig = (config = {}) => ({
   despeckle: clamp(Math.round(number(config.despeckle, PIXEL_DEFAULTS.despeckle)), 0, 8),
   logoX: clamp(number(config.logoX, PIXEL_DEFAULTS.logoX), 0, 100),
   logoY: clamp(number(config.logoY, PIXEL_DEFAULTS.logoY), 0, 100),
-  trim: config.trim !== false,
-  trimPadding: config.trimPadding === true,
   keepAlphaColor: config.keepAlphaColor !== false,
   dither: config.dither === true,
   previewScale: clamp(Math.round(number(config.previewScale, PIXEL_DEFAULTS.previewScale)), 1, 16),
@@ -285,50 +292,12 @@ const despeckle = (imageData, radius) => {
   }
 }
 
-const trimBounds = (data, width, height, config) => {
-  let minX = width
-  let minY = height
-  let maxX = -1
-  let maxY = -1
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = (y * width + x) * 4
-      if (data[index + 3] < config.alphaKeep) continue
-      minX = Math.min(minX, x)
-      minY = Math.min(minY, y)
-      maxX = Math.max(maxX, x)
-      maxY = Math.max(maxY, y)
-    }
-  }
-  if (maxX < 0) return { x: 0, y: 0, width, height }
-  const padding = config.trimPadding ? 1 : 0
-  minX = Math.max(0, minX - padding)
-  minY = Math.max(0, minY - padding)
-  maxX = Math.min(width - 1, maxX + padding)
-  maxY = Math.min(height - 1, maxY + padding)
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
-}
-
-const cropImageData = (imageData, bounds) => {
-  const output = new ImageData(bounds.width, bounds.height)
-  for (let y = 0; y < bounds.height; y += 1) {
-    const sourceY = bounds.y + y
-    for (let x = 0; x < bounds.width; x += 1) {
-      const sourceIndex = (sourceY * imageData.width + bounds.x + x) * 4
-      const targetIndex = (y * bounds.width + x) * 4
-      for (let channel = 0; channel < 4; channel += 1) {
-        output.data[targetIndex + channel] = imageData.data[sourceIndex + channel]
-      }
-    }
-  }
-  return output
-}
-
 const colorHex = (red, green, blue) => `#${[red, green, blue].map(value => value.toString(16).padStart(2, '0')).join('')}`
 
 export const convertPixels = async (dataUrl, input = {}) => {
   const config = normalizePixelConfig(input)
-  const { image: source, sourceWidth, sourceHeight } = await cropImageSource(dataUrl)
+  const { image: source, sourceWidth, sourceHeight, fullWidth, fullHeight, bounds } = await cropImageSource(dataUrl)
+  const frame = { fullWidth, fullHeight, bounds }
   try {
     if (!sourceWidth || !sourceHeight) throw new Error('图片尺寸为空')
     if (config.algorithm === 'none') {
@@ -339,7 +308,10 @@ export const convertPixels = async (dataUrl, input = {}) => {
       context.imageSmoothingEnabled = false
       context.clearRect(0, 0, sourceWidth, sourceHeight)
       context.drawImage(source, 0, 0, sourceWidth, sourceHeight)
-      const imageData = context.getImageData(0, 0, sourceWidth, sourceHeight)
+      const imageData = padToFullFrame(context.getImageData(0, 0, sourceWidth, sourceHeight), frame)
+      canvas.width = imageData.width
+      canvas.height = imageData.height
+      context.putImageData(imageData, 0, 0)
       const colors = new Map()
       let visiblePixels = 0
       for (let index = 0; index < imageData.data.length; index += 4) {
@@ -351,14 +323,14 @@ export const convertPixels = async (dataUrl, input = {}) => {
       const palette = [...colors.entries()].map(([color, count]) => ({ color, count })).sort((left, right) => right.count - left.count)
       const dataUrl = canvas.toDataURL('image/png')
       return {
-        sourceWidth,
-        sourceHeight,
-        width: sourceWidth,
-        height: sourceHeight,
+        sourceWidth: fullWidth,
+        sourceHeight: fullHeight,
+        width: imageData.width,
+        height: imageData.height,
         dataUrl,
         previewUrl: dataUrl,
-        exportWidth: sourceWidth,
-        exportHeight: sourceHeight,
+        exportWidth: imageData.width,
+        exportHeight: imageData.height,
         colorCount: colors.size,
         visiblePixels,
         palette: palette.slice(0, 256),
@@ -378,10 +350,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
           refineIntensity: config.perfectRefineIntensity,
           fixSquare: config.perfectFixSquare
         })
-      if (config.trim) {
-        const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
-        if (bounds.width !== imageData.width || bounds.height !== imageData.height) imageData = cropImageData(imageData, bounds)
-      }
+      imageData = padToFullFrame(imageData, frame)
       workCanvas.width = imageData.width
       workCanvas.height = imageData.height
       workContext.putImageData(imageData, 0, 0)
@@ -394,16 +363,16 @@ export const convertPixels = async (dataUrl, input = {}) => {
         colors.set(hex, (colors.get(hex) || 0) + 1)
       }
       const palette = [...colors.entries()].map(([color, count]) => ({ color, count })).sort((left, right) => right.count - left.count)
-      const previewScale = Math.min(Math.max(1, sourceWidth / imageData.width), Math.max(1, sourceHeight / imageData.height))
+      const previewSize = previewCanvasSize(imageData, frame)
       const exportCanvas = document.createElement('canvas')
-      exportCanvas.width = Math.max(1, Math.round(imageData.width * previewScale))
-      exportCanvas.height = Math.max(1, Math.round(imageData.height * previewScale))
+      exportCanvas.width = previewSize?.width || imageData.width
+      exportCanvas.height = previewSize?.height || imageData.height
       const exportContext = exportCanvas.getContext('2d')
       applySmoothing(exportContext, 'nearest')
       exportContext.drawImage(workCanvas, 0, 0, exportCanvas.width, exportCanvas.height)
       return {
-        sourceWidth,
-        sourceHeight,
+        sourceWidth: fullWidth,
+        sourceHeight: fullHeight,
         width: imageData.width,
         height: imageData.height,
         dataUrl: workCanvas.toDataURL('image/png'),
@@ -431,10 +400,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
         refineIntensity: config.perfectRefineIntensity,
         fixSquare: config.perfectFixSquare
       })
-      if (config.trim) {
-        const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
-        if (bounds.width !== imageData.width || bounds.height !== imageData.height) imageData = cropImageData(imageData, bounds)
-      }
+      imageData = padToFullFrame(imageData, frame)
       workCanvas.width = imageData.width
       workCanvas.height = imageData.height
       workContext.putImageData(imageData, 0, 0)
@@ -447,16 +413,16 @@ export const convertPixels = async (dataUrl, input = {}) => {
         colors.set(hex, (colors.get(hex) || 0) + 1)
       }
       const palette = [...colors.entries()].map(([color, count]) => ({ color, count })).sort((left, right) => right.count - left.count)
-      const previewScale = Math.min(Math.max(1, sourceWidth / imageData.width), Math.max(1, sourceHeight / imageData.height))
+      const previewSize = previewCanvasSize(imageData, frame)
       const exportCanvas = document.createElement('canvas')
-      exportCanvas.width = Math.max(1, Math.round(imageData.width * previewScale))
-      exportCanvas.height = Math.max(1, Math.round(imageData.height * previewScale))
+      exportCanvas.width = previewSize?.width || imageData.width
+      exportCanvas.height = previewSize?.height || imageData.height
       const exportContext = exportCanvas.getContext('2d')
       applySmoothing(exportContext, 'nearest')
       exportContext.drawImage(workCanvas, 0, 0, exportCanvas.width, exportCanvas.height)
       return {
-        sourceWidth,
-        sourceHeight,
+        sourceWidth: fullWidth,
+        sourceHeight: fullHeight,
         width: imageData.width,
         height: imageData.height,
         dataUrl: workCanvas.toDataURL('image/png'),
@@ -513,12 +479,7 @@ export const convertPixels = async (dataUrl, input = {}) => {
     }
     despeckle(imageData, config.despeckle)
 
-    if (config.trim) {
-      const bounds = trimBounds(imageData.data, imageData.width, imageData.height, config)
-      if (bounds.width !== imageData.width || bounds.height !== imageData.height) {
-        imageData = cropImageData(imageData, bounds)
-      }
-    }
+    imageData = padToFullFrame(imageData, frame)
 
     canvas.width = imageData.width
     canvas.height = imageData.height
@@ -537,20 +498,17 @@ export const convertPixels = async (dataUrl, input = {}) => {
       .sort((left, right) => right.count - left.count)
 
     const exportCanvas = document.createElement('canvas')
-    const previewScale = Math.min(
-      Math.max(1, sourceWidth / Math.max(1, canvas.width)),
-      Math.max(1, sourceHeight / Math.max(1, canvas.height))
-    )
-    exportCanvas.width = Math.max(1, Math.round(canvas.width * previewScale))
-    exportCanvas.height = Math.max(1, Math.round(canvas.height * previewScale))
+    const previewSize = previewCanvasSize(imageData, frame)
+    exportCanvas.width = previewSize?.width || canvas.width
+    exportCanvas.height = previewSize?.height || canvas.height
     const exportContext = exportCanvas.getContext('2d')
     applySmoothing(exportContext, 'nearest')
     exportContext.clearRect(0, 0, exportCanvas.width, exportCanvas.height)
     exportContext.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height)
 
     return {
-      sourceWidth,
-      sourceHeight,
+      sourceWidth: fullWidth,
+      sourceHeight: fullHeight,
       width: canvas.width,
       height: canvas.height,
       dataUrl: canvas.toDataURL('image/png'),
@@ -844,7 +802,8 @@ const cropImageSource = async dataUrl => {
   const source = await decodeDataUrl(dataUrl)
   const width = source.width || source.naturalWidth || 0
   const height = source.height || source.naturalHeight || 0
-  if (!width || !height) return { image: source, sourceWidth: width, sourceHeight: height }
+  const full = { fullWidth: width, fullHeight: height, bounds: { x: 0, y: 0, width, height } }
+  if (!width || !height) return { image: source, sourceWidth: width, sourceHeight: height, ...full }
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -867,7 +826,7 @@ const cropImageSource = async dataUrl => {
     }
   }
   if (maxX < 0 || (minX === 0 && minY === 0 && maxX === width - 1 && maxY === height - 1)) {
-    return { image: source, sourceWidth: width, sourceHeight: height }
+    return { image: source, sourceWidth: width, sourceHeight: height, ...full }
   }
   const cropWidth = maxX - minX + 1
   const cropHeight = maxY - minY + 1
@@ -877,7 +836,14 @@ const cropImageSource = async dataUrl => {
   const cropContext = cropCanvas.getContext('2d', { willReadFrequently: true })
   cropContext.clearRect(0, 0, cropWidth, cropHeight)
   cropContext.drawImage(source, minX, minY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight)
-  return { image: cropCanvas, sourceWidth: cropWidth, sourceHeight: cropHeight }
+  return {
+    image: cropCanvas,
+    sourceWidth: cropWidth,
+    sourceHeight: cropHeight,
+    fullWidth: width,
+    fullHeight: height,
+    bounds: { x: minX, y: minY, width: cropWidth, height: cropHeight }
+  }
 }
 
 const componentCanvas = (data, width, component) => {
@@ -954,6 +920,21 @@ export const tintedDataUrl = async (dataUrl, input = {}) => {
     context.drawImage(source, 0, 0)
     const imageData = context.getImageData(0, 0, width, height)
     const data = imageData.data
+    const activeRect = normalizeRect(input.rect, width, height)
+    if (activeRect) {
+      const removeBg = config.removeBg === 'none' ? null : config.removeBg
+      const before = new Uint8ClampedArray(data)
+      if (removeBg === 'edge' || removeBg === 'smart') {
+        removeRectEdgeBackground(data, width, height, activeRect, config.tolerance, protectMask)
+      } else if (removeBg === 'auto') {
+        const colors = rectEdgeColors(data, width, activeRect)
+        if (colors.length) removeRectEdgeBackground(data, width, height, activeRect, config.tolerance, protectMask)
+      }
+      const components = splitRectComponents(data, width, height, activeRect, config.connectivity)
+        .filter(component => component.pixels.length >= config.minArea)
+      restoreRectBackground(data, before, config.bgOpacity)
+      return tintedCanvas(data, width, height, components, config.seed, config.opacity).toDataURL('image/png')
+    }
     let transparent = 0
     for (let index = 3; index < data.length; index += 4) if (data[index] < 250) transparent += 1
     const smartEdge = config.removeBg === 'smart'
@@ -986,6 +967,50 @@ export const splitPixels = async (dataUrl, input = {}) => {
     context.drawImage(source, 0, 0)
     const imageData = context.getImageData(0, 0, width, height)
     const data = imageData.data
+
+    const activeRect = normalizeRect(input.rect, width, height)
+      || (input.autoRect ? detectContentRect(data, width, height) : null)
+    if (activeRect) {
+      const before = new Uint8ClampedArray(data)
+      const background = input.autoRect ? rectBorderBackground(data, width, activeRect, config.tolerance) : null
+      const colors = rectEdgeColors(data, width, activeRect)
+      const shouldRemove = config.removeBg === 'edge' || config.removeBg === 'smart'
+        || (config.removeBg === 'auto' && (input.autoRect ? Boolean(background) : colors.length > 0))
+      if (shouldRemove) {
+        removeRectEdgeBackground(data, width, height, activeRect, config.tolerance, protectMask, input.autoRect && background ? [background] : null)
+      }
+      let components = config.splitIslands
+        ? splitRectComponents(data, width, height, activeRect, config.connectivity)
+        : wholeRectComponent(data, width, activeRect)
+      if (config.minArea > 0) components = components.filter(component => component.area >= config.minArea)
+      if (!components.length) throw new Error('没有找到可见像素，请降低最小部件面积或关闭背景移除')
+      restoreRectBackground(data, before, config.bgOpacity)
+      context.putImageData(imageData, 0, 0)
+      const previewUrl = tintedCanvas(data, width, height, components, config.seed, config.opacity).toDataURL('image/png')
+      const parts = components.map((component, index) => {
+        const part = componentCanvas(data, width, component)
+        return {
+          id: `part-${index + 1}`,
+          index,
+          x: component.minX,
+          y: component.minY,
+          width: part.width,
+          height: part.height,
+          area: component.area,
+          dataUrl: part.toDataURL('image/png')
+        }
+      })
+      return {
+        width,
+        height,
+        previewScale: 1,
+        previewUrl,
+        dataUrl: canvas.toDataURL('image/png'),
+        parts,
+        componentCount: parts.length,
+        autoEdge: shouldRemove
+      }
+    }
 
     let transparent = 0
     for (let index = 3; index < data.length; index += 4) {

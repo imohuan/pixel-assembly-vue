@@ -10,6 +10,19 @@
       </div>
     </div>
 
+    <slot name="switcher"></slot>
+
+    <div class="project-io">
+      <button type="button" class="io-btn" title="导入项目（zip）" @click="$emit('import-project')">
+        <span class="material-symbols-outlined">upload_file</span>
+        <span>导入</span>
+      </button>
+      <button type="button" class="io-btn" title="导出项目（zip）" @click="$emit('export-project')">
+        <span class="material-symbols-outlined">download</span>
+        <span>导出</span>
+      </button>
+    </div>
+
     <div class="topbar-context">
       <div v-if="editor.editing != null" class="context-bar context-edit">
         <span class="mode-dot"></span>
@@ -88,11 +101,6 @@
         <kit-icon-button icon="center_focus_strong" :disabled="!editor.objects.length" title="缩放全部内容（R）" @click="editor.fitAllContent"></kit-icon-button>
       </div>
 
-      <div class="tool-cluster io-cluster">
-        <kit-icon-button icon="save" title="保存项目（Ctrl+S）" @click="editor.saveProject"></kit-icon-button>
-        <kit-icon-button icon="upload_file" title="导入项目 JSON" @click="$emit('import-project')"></kit-icon-button>
-      </div>
-
       <button class="upload-cta" type="button" title="打开图片处理工作室" @click="$emit('open-upload')">
         <span class="material-symbols-outlined">add_photo_alternate</span>
         <span>上传图片</span>
@@ -116,7 +124,7 @@ const props = defineProps({
 
 const logoUrl = `${import.meta.env.BASE_URL}logo.png`
 
-defineEmits(['toggle-focus', 'import-project', 'open-upload', 'load-test-upload'])
+defineEmits(['toggle-focus', 'import-project', 'export-project', 'open-upload', 'load-test-upload'])
 
 const testUploads = ref([])
 onMounted(async () => {
@@ -183,7 +191,7 @@ const modeDetail = computed(() => {
   z-index:30;
 }
 
-.brand{display:flex;align-items:center;gap:8px;min-width:150px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .brand-mark{
   width:26px;height:26px;border-radius:5px;
   display:grid;place-items:center;
@@ -245,6 +253,16 @@ const modeDetail = computed(() => {
 .context-focus .focus-glyph{color:#5f771e}
 
 .topbar-actions{display:flex;align-items:center;gap:5px;flex-shrink:0}
+.project-io{display:flex;align-items:center;gap:4px;flex-shrink:0}
+.io-btn{
+  height:28px;display:inline-flex;align-items:center;gap:4px;
+  padding:0 9px;border-radius:6px;
+  border:1px solid var(--outline-variant,#ddd8cd);
+  background:var(--surface-container-lowest,#fffefa);
+  color:#5d6167;font-size:10px;font-weight:600;
+}
+.io-btn:hover{border-color:#cfc7b7;background:#f6f2e9;color:var(--primary,#15171a)}
+.io-btn .material-symbols-outlined{font-size:14px}
 .tool-cluster{
   display:flex;align-items:center;gap:1px;
   padding:2px;
@@ -305,7 +323,6 @@ const modeDetail = computed(() => {
   .brand{min-width:auto}
 }
 @media (max-width:1080px){
-  .io-cluster{display:none}
   .brand-copy span{display:none}
 }
 @media (max-width:920px){

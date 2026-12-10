@@ -8,16 +8,12 @@
           <span class="panel-count">{{ assets.length }}</span>
         </div>
       </div>
-      <kit-icon-button icon="add_photo_alternate" title="上传图片" @click="fileInput?.click()"></kit-icon-button>
+      <div class="panel-head-actions" ref="importRootRef">
+        <kit-icon-button icon="download_for_offline" title="从其他画布或项目导入素材" @click="toggleImportMenu"></kit-icon-button>
+      </div>
     </div>
 
     <div class="panel-scroll">
-      <label class="drop-zone" @click="fileInput?.click()" @dragover.prevent @drop.prevent="handleDrop">
-        <span class="drop-icon"><span class="material-symbols-outlined">upload</span></span>
-        <span class="drop-title">拖入图片或点击上传</span>
-        <span class="drop-hint">PNG · WEBP · JPG</span>
-        <input ref="fileInput" type="file" accept="image/png,image/webp,image/jpeg" multiple hidden @change="handleFiles">
-      </label>
       <kit-alert v-if="uploadStatus.visible" :type="uploadStatus.busy ? 'info' : 'success'">{{ uploadStatus.text }}</kit-alert>
 
       <div class="section-label">
@@ -56,7 +52,7 @@
             <span class="asset-meta">{{ asset.width }} × {{ asset.height }}</span>
           </div>
           <div class="asset-actions">
-            <kit-icon-button icon="add" size="sm" title="添加到画布" @click.stop="$emit('add-object', asset)"></kit-icon-button>
+            <kit-icon-button icon="delete" size="sm" danger title="删除素材（按住 Ctrl 直接删除）" @click.stop="removeAsset(asset, $event)"></kit-icon-button>
             <kit-icon-button icon="more_vert" size="sm" title="更多操作" @click.stop="openAssetMenu(asset, $event)"></kit-icon-button>
           </div>
         </div>
@@ -77,6 +73,10 @@
         @pointerdown.stop
         @click.stop
       >
+        <button type="button" @click="addAssetToCanvas(menuAsset)">
+          <span class="material-symbols-outlined">add</span>
+          <span>添加到画布</span>
+        </button>
         <button type="button" @click="reopenAsset(menuAsset)">
           <span class="material-symbols-outlined">refresh</span>
           <span>重新处理</span>
@@ -89,11 +89,52 @@
           <span class="material-symbols-outlined">edit</span>
           <span>重命名</span>
         </button>
-        <span class="asset-menu-separator"></span>
-        <button type="button" class="is-danger" @click="removeAsset(menuAsset)">
-          <span class="material-symbols-outlined">delete</span>
-          <span>删除</span>
-        </button>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div v-if="importOpen" ref="importMenuRef" class="asset-import-menu" :style="{ left: `${importPosition.x}px`, top: `${importPosition.y}px` }" @pointerdown.stop @click.stop>
+        <div class="import-menu-title">导入素材到当前画布</div>
+        <template v-if="importSources.length">
+          <div
+            v-for="source in importSources"
+            :key="source.key"
+            class="import-source"
+            :class="{ 'is-active': hoverKey === source.key }"
+            @pointerenter="openSubmenu(source)"
+            @click="openSubmenu(source, $event)"
+          >
+            <span class="material-symbols-outlined">{{ source.icon }}</span>
+            <span class="import-source-name">{{ source.label }}</span>
+            <span class="import-source-count">{{ source.assets.length }}</span>
+            <span class="material-symbols-outlined import-arrow">chevron_right</span>
+          </div>
+        </template>
+        <div v-else class="import-empty">没有其他画布或项目</div>
+      </div>
+      <div
+        v-if="importOpen && hoverSource"
+        ref="submenuRef"
+        class="asset-import-submenu"
+        :style="{ left: `${submenuPosition.x}px`, top: `${submenuPosition.y}px` }"
+        @pointerdown.stop
+        @click.stop
+      >
+        <div class="import-menu-title">{{ hoverSource.label }}</div>
+        <div v-if="hoverSource.assets.length" class="import-asset-grid">
+          <button
+            v-for="asset in hoverSource.assets"
+            :key="asset.id"
+            type="button"
+            class="import-asset"
+            :title="`导入 ${asset.name}`"
+            @click="importAsset(asset)"
+          >
+            <img :src="asset.dataUrl" :alt="asset.name" draggable="false">
+            <span>{{ asset.name }}</span>
+          </button>
+        </div>
+        <div v-else class="import-empty">这个画布还没有素材</div>
       </div>
     </Teleport>
   </aside>
@@ -104,19 +145,28 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const props = defineProps({
   assets: { type: Array, required: true },
-  uploadStatus: { type: Object, required: true }
+  uploadStatus: { type: Object, required: true },
+  importSources: { type: Array, default: () => [] }
 })
 
-const emit = defineEmits(['select-files', 'load-samples', 'add-object', 'remove-asset', 'rename-asset', 'reopen-asset', 'drag-asset'])
+const emit = defineEmits(['select-files', 'load-samples', 'add-object', 'remove-asset', 'rename-asset', 'reopen-asset', 'drag-asset', 'import-asset'])
 const fileInput = ref(null)
 const renameInput = ref(null)
 const menuRef = ref(null)
+const importRootRef = ref(null)
+const importMenuRef = ref(null)
+const submenuRef = ref(null)
 const editingId = ref(null)
 const renameValue = ref('')
 const selectedId = ref(null)
 const menuId = ref(null)
 const menuPosition = ref({ x: 0, y: 0 })
+const importOpen = ref(false)
+const importPosition = ref({ x: 0, y: 0 })
+const hoverKey = ref('')
+const submenuPosition = ref({ x: 0, y: 0 })
 const menuAsset = computed(() => props.assets.find(asset => asset.id === menuId.value) || null)
+const hoverSource = computed(() => props.importSources.find(source => source.key === hoverKey.value) || null)
 
 const setRenameInput = element => {
   renameInput.value = element
@@ -154,13 +204,17 @@ const renameAsset = asset => {
   closeMenu()
   startRename(asset)
 }
+const addAssetToCanvas = asset => {
+  closeMenu()
+  emit('add-object', asset)
+}
 const reopenAsset = asset => {
   closeMenu()
   emit('reopen-asset', asset)
 }
-const removeAsset = asset => {
+const removeAsset = (asset, event) => {
   closeMenu()
-  emit('remove-asset', asset.id)
+  emit('remove-asset', asset.id, event)
 }
 const downloadAsset = asset => {
   closeMenu()
@@ -186,12 +240,52 @@ const startDrag = (asset, event) => {
   event.dataTransfer.effectAllowed = 'copy'
   emit('drag-asset', asset)
 }
+const closeImportMenu = () => {
+  importOpen.value = false
+  hoverKey.value = ''
+}
+const toggleImportMenu = () => {
+  if (importOpen.value) {
+    closeImportMenu()
+    return
+  }
+  const rect = importRootRef.value?.getBoundingClientRect()
+  const width = 210
+  const x = Math.max(8, Math.min((rect?.left ?? 8), window.innerWidth - width - 8))
+  const y = (rect?.bottom ?? 60) + 6
+  importPosition.value = { x, y }
+  importOpen.value = true
+  hoverKey.value = ''
+}
+const openSubmenu = (source, event = null) => {
+  hoverKey.value = source.key
+  const menuRect = importMenuRef.value?.getBoundingClientRect()
+  const itemRect = event?.currentTarget?.getBoundingClientRect?.()
+  const width = 236
+  let x = (menuRect?.right ?? importPosition.value.x + 210) + 4
+  if (x + width > window.innerWidth - 8) x = Math.max(8, (menuRect?.left ?? importPosition.value.x) - width - 4)
+  const y = Math.max(8, Math.min(itemRect?.top ?? importPosition.value.y, window.innerHeight - 280))
+  submenuPosition.value = { x, y }
+}
+const importAsset = asset => {
+  emit('import-asset', asset)
+  closeImportMenu()
+}
 const handleDocumentPointerDown = event => {
+  if (importOpen.value) {
+    if (importMenuRef.value?.contains(event.target)) return
+    if (submenuRef.value?.contains(event.target)) return
+    if (importRootRef.value?.contains(event.target)) return
+    closeImportMenu()
+  }
   if (!menuId.value || menuRef.value?.contains(event.target)) return
   closeMenu()
 }
 const handleDocumentKeydown = event => {
-  if (event.key === 'Escape') closeMenu()
+  if (event.key === 'Escape') {
+    closeMenu()
+    closeImportMenu()
+  }
 }
 onMounted(() => {
   document.addEventListener('pointerdown', handleDocumentPointerDown)
@@ -230,37 +324,7 @@ onBeforeUnmount(() => {
   font-family:var(--font-mono);font-size:8px;
 }
 .panel-scroll{flex:1;min-height:0;overflow-y:auto;padding:10px 10px 14px}
-
-.drop-zone{
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
-  height:96px;
-  border:1px dashed #cec8bb;
-  border-radius:8px;
-  background:
-    radial-gradient(circle at 50% 0%,rgba(201,247,90,.1),transparent 62%),
-    #fffefb;
-  cursor:pointer;
-  transition:border-color var(--transition-fast),background var(--transition-fast),box-shadow var(--transition-fast),transform var(--transition-fast);
-}
-.drop-zone:hover{
-  border-color:#b9cf7d;
-  background:
-    radial-gradient(circle at 50% 0%,rgba(201,247,90,.18),transparent 66%),
-    #fffefb;
-  box-shadow:0 8px 22px rgba(74,67,52,.06);
-  transform:translateY(-1px);
-}
-.drop-icon{
-  width:30px;height:30px;border-radius:7px;
-  display:grid;place-items:center;
-  background:var(--accent-soft);
-  border:1px solid var(--accent-line);
-  color:#51631e;
-  margin-bottom:1px;
-}
-.drop-icon .material-symbols-outlined{font-size:17px}
-.drop-title{font-size:11px;font-weight:600;color:var(--primary)}
-.drop-hint{font-family:var(--font-mono);font-size:8px;letter-spacing:.08em;color:#9d978b}
+.panel-head-actions{display:flex;align-items:center;gap:2px}
 
 .section-label{display:flex;align-items:center;justify-content:space-between;margin:12px 2px 6px;font-size:9px;font-weight:600;color:#777267}
 .section-hint{font-weight:400;font-size:9px;color:#a29c90}
@@ -321,6 +385,37 @@ onBeforeUnmount(() => {
 .asset-action-menu .material-symbols-outlined{font-size:16px;color:#777267}
 .asset-action-menu button.is-danger .material-symbols-outlined{color:#c45a3d}
 .asset-menu-separator{display:block;height:1px;margin:3px 4px;background:#ebe6dc}
+
+.asset-import-menu,.asset-import-submenu{
+  position:fixed;z-index:130;
+  border:1px solid #ded8cc;border-radius:8px;background:#fffefa;
+  box-shadow:0 16px 36px rgba(40,37,30,.16),0 2px 8px rgba(40,37,30,.08);
+  padding:5px;
+}
+.asset-import-menu{width:210px}
+.asset-import-submenu{width:236px;max-height:280px;overflow-y:auto}
+.import-menu-title{padding:3px 7px 5px;font-size:9px;font-weight:600;color:#a29c90}
+.import-source{
+  display:flex;align-items:center;gap:7px;
+  height:30px;padding:0 7px;border-radius:5px;cursor:pointer;
+}
+.import-source:hover,.import-source.is-active{background:#f2efe8}
+.import-source .material-symbols-outlined{font-size:15px;color:#8b9096}
+.import-source-name{flex:1;min-width:0;font-size:11px;color:var(--primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.import-source-count{font-family:var(--font-mono);font-size:8px;color:#a29c90}
+.import-arrow{font-size:14px !important;color:#b5afa3 !important}
+.import-empty{padding:10px 7px;font-size:10px;color:#a29c90;text-align:center}
+.import-asset-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:2px}
+.import-asset{
+  display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:5px 3px;border:1px solid #e6e1d6;border-radius:6px;background:#fff;
+}
+.import-asset:hover{border-color:#b9cf7d;background:#f7fbe9}
+.import-asset img{
+  width:52px;height:52px;object-fit:contain;image-rendering:pixelated;
+  background:repeating-conic-gradient(#efebe3 25%,#fff 0 50%) 0 0/10px 10px;border-radius:4px;
+}
+.import-asset span{width:100%;font-size:8px;color:#6f736f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 
 .panel-foot{
   flex-shrink:0;height:40px;padding:0 10px;

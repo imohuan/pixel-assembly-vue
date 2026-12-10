@@ -58,6 +58,37 @@ export const usePixelEditor=(options={})=>{
   const cloneSelection=selection=>selection?.mask?{...selection,mask:new Uint8Array(selection.mask),segments:selection.segments?[...selection.segments]:null,rows:selection.rows?[...selection.rows]:null}:createSelection()
   const snapshot=(includeSelection=true)=>({objects:state.objects.map(serializeObject),selected:state.selected,selectedIds:[...state.selectedIds],canvas:{...state.canvas},grid:{...state.grid},gridStep:state.gridStep,majorEvery:state.majorEvery,showGrid:state.showGrid,snapMove:state.snapMove,...(includeSelection?{selection:cloneSelection(state.selection)}:{})})
   const persist=()=>{if(canvasMode)return;try{localStorage.setItem('pixel-assembly-vue-project',JSON.stringify(projectData()))}catch{}}
+  const canvasState=()=>({
+    camera:{...state.camera},
+    canvas:{...state.canvas},
+    grid:{...state.grid},
+    gridStep:state.gridStep,
+    majorEvery:state.majorEvery,
+    showGrid:state.showGrid,
+    snapMove:state.snapMove,
+    assets:state.assets.map(({id,name,dataUrl,width,height,componentCount,sourceName,imageStored})=>({id,name,dataUrl,width,height,componentCount,sourceName,imageStored})),
+    objects:state.objects.map(serializeObject)
+  })
+  const loadCanvasState=async data=>{
+    state.floating=null
+    state.history.splice(0);state.future.splice(0)
+    state.objects=(data?.objects||[]).map(object=>({...object,id:object.id||nextId++,bitmap:null,bitmapPromise:null,pixelCanvas:null,pixelCtx:null,contentBounds:null,hitCtx:null}))
+    state.assets=(data?.assets||[]).map(asset=>({...asset,bitmap:null}))
+    nextId=Math.max(nextId,1,...state.objects.map(object=>object.id+1),...state.assets.map(asset=>asset.id+1))
+    state.editing=null
+    resetSelection()
+    Object.assign(state.canvas,data?.canvas||{})
+    state.gridStep=clamp(Number(data?.gridStep)||1,1,64)
+    state.majorEvery=clamp(Number(data?.majorEvery)||8,1,64)
+    state.grid={...state.grid,...(data?.grid||{})}
+    state.showGrid=data?.showGrid!==false
+    state.snapMove=data?.snapMove!==false
+    if(data?.camera)Object.assign(state.camera,data.camera)
+    setSelection([])
+    await Promise.all(state.objects.map(ensureObjectBitmap))
+    render();refreshPalette()
+    lastSnapshot=snapshot()
+  }
   const projectData=()=>({version:3,createdAt:new Date().toISOString(),...snapshot(false),camera:{...state.camera},assets:state.assets.map(({id,name,dataUrl,width,height,componentCount,sourceName})=>({id,name,dataUrl,width,height,componentCount,sourceName}))})
   const commit=()=>{state.history.push(lastSnapshot||snapshot());if(state.history.length>100)state.history.shift();lastSnapshot=snapshot();state.future=[];persist()}
   const syncObjectPixels=object=>{
@@ -164,7 +195,7 @@ export const usePixelEditor=(options={})=>{
     if(!bitmap||!base)return
     const width=bitmap.width||bitmap.naturalWidth||0
     const height=bitmap.height||bitmap.naturalHeight||0
-    if(width!==object.width||height!==object.height)return
+    if(!width||!height)return
     if(!overlayMaskCanvas){
       overlayMaskCanvas=document.createElement('canvas')
       overlayMaskContext=overlayMaskCanvas.getContext('2d')
@@ -1072,12 +1103,6 @@ export const usePixelEditor=(options={})=>{
     if(element.tagName!=='INPUT')return false
     return !['range','checkbox','radio','button','color','file','submit','reset'].includes(element.type)
   }
-  if(!canvasMode){
-    try{
-      const stored=localStorage.getItem('pixel-assembly-vue-project')
-      if(stored)applyProjectData(JSON.parse(stored))
-    }catch{}
-  }
   const editorApi=reactive({
     state,
     get objects(){return state.objects},
@@ -1124,8 +1149,11 @@ export const usePixelEditor=(options={})=>{
     fitRectWorld,
     saveProject,
     loadProjectFile,
+    canvasState,
+    loadCanvasState,
     addObject,
     addAssets,
+    addAsset,
     removeAsset,
     renameAsset,
     loadSamples,

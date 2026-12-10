@@ -240,14 +240,6 @@
               <section v-if="pixelConfig.algorithm !== 'none'" class="config-group">
                 <div class="group-title">开关</div>
                 <div class="switch-row">
-                  <div><b>裁掉四周空白</b><small>只裁透明边，不删内部像素</small></div>
-                  <kit-switch :model-value="pixelConfig.trim" @update:model-value="pixelConfig.trim = $event"></kit-switch>
-                </div>
-                <div class="switch-row">
-                  <div><b>裁剪保留 1px 透明边</b><small>方便后续拼图对齐</small></div>
-                  <kit-switch :model-value="pixelConfig.trimPadding" @update:model-value="pixelConfig.trimPadding = $event"></kit-switch>
-                </div>
-                <div class="switch-row">
                   <div><b>保留透明区 RGB</b><small>避免部分软件把透明区变黑</small></div>
                   <kit-switch :model-value="pixelConfig.keepAlphaColor" @update:model-value="pixelConfig.keepAlphaColor = $event"></kit-switch>
                 </div>
@@ -522,6 +514,8 @@ import CleanupExport from './CleanupExport.vue'
 import { clamp, decodeDataUrl } from '../hooks/useImageUtils'
 import { cropToContent, renderExport } from '../hooks/cleanExport'
 import { PERFECT_PIXEL_PYTHON_DEFAULTS, PIXEL_DEFAULTS, SPLIT_DEFAULTS, convertPixels, splitPixels, tintedDataUrl } from '../hooks/usePixelProcessing'
+import { pickSplitSource } from '../hooks/splitSource'
+import { partsBounds, fitViewToTarget } from '../hooks/viewFit'
 
 const props = defineProps({ images: { type: Array, required: true } })
 const emit = defineEmits(['close', 'assets'])
@@ -606,13 +600,17 @@ const currentProtectionMask = () => {
   const selection = paintRef.value?.getSelectionMask?.()
   return selection?.mask?.length ? selection.mask : null
 }
+const currentContentRect = () => {
+  const rect = paintRef.value?.getContentRect?.()
+  return rect && rect.w && rect.h ? { x: rect.x, y: rect.y, w: rect.w, h: rect.h } : null
+}
 const updateIslandSource = async () => {
   if (cleanupMode.value !== 'island') return
   const token = ++islandToken
   try {
     const source = cleanExportSource.value
     if (!source) return
-    const result = await tintedDataUrl(source, { ...islandSplit, seed: islandSeed.value, opacity: islandOpacity.value, protectMask: currentProtectionMask() })
+    const result = await tintedDataUrl(source, { ...islandSplit, seed: islandSeed.value, opacity: islandOpacity.value, protectMask: currentProtectionMask(), rect: currentContentRect() })
     if (token === islandToken) islandPreview.value = result
   } catch {
     if (token === islandToken) islandPreview.value = ''
@@ -632,6 +630,8 @@ const handleCleanSelectionChange = () => {
 }
 const handleCleanContentChange = () => {
   measureCleanSize()
+  const liveUrl = paintRef.value?.getDataUrl?.()
+  if (liveUrl) cleanedUrl.value = liveUrl
   if (cleanupMode.value === 'island') scheduleIslandPreview()
 }
 watch(cleanupMode, value => {
@@ -856,10 +856,11 @@ const renderSplit = async () => {
   splitPending.value = true
   error.value = ''
   try {
-      const result = await splitPixels(cleanedUrl.value || pixel.dataUrl, {
+      const result = await splitPixels(pickSplitSource(cleanedUrl.value, pixel.dataUrl), {
         ...splitConfig,
         seed: islandSeed.value,
-        opacity: islandOpacity.value
+        opacity: islandOpacity.value,
+        autoRect: true
       })
     if (token !== splitToken) return
     splitResult.value = result
@@ -938,7 +939,7 @@ const applyIslandCleanup = async () => {
   if (!source) return
   islandBusy.value = true
   try {
-    const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1, protectMask: currentProtectionMask() })
+    const result = await splitPixels(source, { ...islandSplit, splitIslands: false, seed: islandSeed.value, opacity: 1, protectMask: currentProtectionMask(), rect: currentContentRect() })
     await paintRef.value?.replaceSource(result.dataUrl)
     await nextTick()
     measureCleanSize()
@@ -1134,13 +1135,13 @@ const fitImage = async () => {
   await nextTick()
   if (step.value === 3) {
     const pane = previewPaneRef.value
-    const width = Number(splitResult.value?.width) || 0
-    const height = Number(splitResult.value?.height) || 0
-    if (!pane || !width || !height) return
+    if (!pane) return
     const rect = pane.getBoundingClientRect()
     if (!rect.width || !rect.height) return
-    const scale = Math.min((rect.width * .86) / width, (rect.height * .86) / height)
-    view.value = { x: rect.width / 2 - width * scale / 2, y: rect.height / 2 - height * scale / 2, scale }
+    const bounds = partsBounds(parts.value)
+    if (!bounds) return
+    const next = fitViewToTarget({ width: rect.width, height: rect.height }, bounds)
+    if (next) view.value = next
     return
   }
   const pane = document.querySelectorAll('.pane-canvas')[step.value - 1]
@@ -1185,8 +1186,8 @@ const confirm = async () => {
     const assets = []
     for (const [imageIndex, image] of props.images.entries()) {
       const pixel = await convertPixels(image.dataUrl, { ...pixelConfig })
-      const splitSource = imageIndex === 0 && cleanedUrl.value ? cleanedUrl.value : pixel.dataUrl
-      const split = await splitPixels(splitSource, { ...splitConfig })
+      const splitSource = pickSplitSource(imageIndex === 0 ? cleanedUrl.value : '', pixel.dataUrl)
+      const split = await splitPixels(splitSource, { ...splitConfig, autoRect: true })
       const baseName = (image.name || '图片').replace(/\.[^.]+$/, '')
       split.parts.forEach((part, index) => {
         assets.push({

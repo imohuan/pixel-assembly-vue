@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "kit-ui-js": "^1.0.1",
     "vue": "^3.5.47"
   },
